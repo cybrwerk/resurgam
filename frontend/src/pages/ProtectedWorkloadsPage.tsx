@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 
-import { customersApi, datastoresApi, inventoryApi, pbsInstancesApi } from "../api/resources";
+import { changeAnomaliesApi, customersApi, datastoresApi, inventoryApi, pbsInstancesApi } from "../api/resources";
 import type { BackupGroupOut } from "../api/types";
 import { DataTable, type DataTableColumn } from "../components/DataTable";
 import { EmptyState } from "../components/EmptyState";
@@ -60,6 +61,11 @@ export function ProtectedWorkloadsPage({ titleKey, backupType }: ProtectedWorklo
   const customersQuery = useQuery({ queryKey: ["customers"], queryFn: customersApi.list });
   const instancesQuery = useQuery({ queryKey: ["pbs-instances"], queryFn: pbsInstancesApi.list });
   const datastoresQuery = useQuery({ queryKey: ["datastores"], queryFn: datastoresApi.list });
+  // ADR 0035: workloads with suspicious backups get a badge.
+  const anomaliesQuery = useQuery({ queryKey: ["change-anomalies"], queryFn: changeAnomaliesApi.list });
+  const anomalyByGroup = new Map(
+    (anomaliesQuery.data?.anomalies ?? []).filter((a) => a.severity !== null).map((a) => [a.backup_group_id, a]),
+  );
 
   const datastoreIds = datastoresQuery.data?.map((d) => d.id) ?? [];
   const groupsQueries = useQueries({
@@ -148,7 +154,24 @@ export function ProtectedWorkloadsPage({ titleKey, backupType }: ProtectedWorklo
         const location = `${datastoreLabel(row)} · ${row.namespace || "/"}`;
         return (
           <div className={styles.workloadCell}>
-            <span className={styles.workloadName}>{workloadLabel(row)}</span>
+            <span className={styles.workloadName}>
+              {workloadLabel(row)}
+              {anomalyByGroup.has(row.id) && (
+                <>
+                  {" "}
+                  <Link
+                    to="/reporting/change-anomalies"
+                    onClick={(e) => e.stopPropagation()}
+                    title={t("changeAnomalies.badgeHint")}
+                  >
+                    <StatusBadge
+                      tone={anomalyByGroup.get(row.id)?.severity === "critical" ? "danger" : "warning"}
+                      label={t("changeAnomalies.suspicious")}
+                    />
+                  </Link>
+                </>
+              )}
+            </span>
             <span className={styles.workloadLocation} title={location}>
               <span>{datastoreLabel(row)}</span> · <span>{row.namespace || "/"}</span>
             </span>

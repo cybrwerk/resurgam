@@ -9,6 +9,7 @@ from resurgam_api.api.v1.datastores import get_datastore_assignment
 from resurgam_api.auth.scope import effective_group_customer_id
 from resurgam_api.instant_recovery import lifecycle as ir_lifecycle
 from resurgam_api.inventory.backup_gaps import compute_guest_gaps, compute_offsite_gaps
+from resurgam_api.inventory.change_anomaly import visible_anomalies
 from resurgam_api.inventory.offsite import OffsiteStatus, lag_thresholds, offsite_severity
 from resurgam_api.inventory.protection import evaluate_protection_status
 from resurgam_api.inventory.usage import (
@@ -74,6 +75,10 @@ class AlarmType(str, Enum):
     OFFSITE_COPY_LAGGING_CRITICAL = "offsite_copy_lagging_critical"
     OFFSITE_COPY_LAGGING_WARNING = "offsite_copy_lagging_warning"
     OFFSITE_COPY_GAP = "offsite_copy_gap"
+    # ADR 0035: a workload's backups changed far more than usual and/or stopped
+    # compressing (possible ransomware). One per workload.
+    CHANGE_ANOMALY_CRITICAL = "change_anomaly_critical"
+    CHANGE_ANOMALY_WARNING = "change_anomaly_warning"
 
 
 class AlarmSeverity(str, Enum):
@@ -462,6 +467,47 @@ def _backup_gap_alarms(db: Session, visible: set[uuid.UUID] | None, now: datetim
     return alarms
 
 
+def _change_anomaly_alarms(db: Session, visible: set[uuid.UUID] | None, now: datetime) -> list[AlarmOut]:
+    """ADR 0035: one alarm per workload with suspicious backups not accepted yet."""
+    alarms: list[AlarmOut] = []
+    for anomaly, customer_id in visible_anomalies(db, visible, now):
+        newest = anomaly.newest_open
+        if newest is None:
+            continue
+        critical = anomaly.severity == "critical"
+        label = anomaly.group.resolved_name or f"{anomaly.group.backup_type}/{anomaly.group.backup_id}"
+        what = []
+        if "volume" in newest.signals:
+            what.append(
+                f"{_format_bytes(newest.changed_bytes)} changed"
+                + (f", {newest.factor}x the usual" if newest.factor is not None else ", usually nothing")
+            )
+        if "incompressible" in newest.signals:
+            what.append(
+                f"the data no longer compresses ({round(newest.compression_ratio * 100)} %, usually "
+                f"{round(newest.baseline_compression_ratio * 100)} %)"
+            )
+        good = (
+            f" Last backup before it: {anomaly.last_good_snapshot_time:%Y-%m-%d %H:%M} UTC."
+            if anomaly.last_good_snapshot_time
+            else ""
+        )
+        alarms.append(
+            AlarmOut(
+                type=(AlarmType.CHANGE_ANOMALY_CRITICAL if critical else AlarmType.CHANGE_ANOMALY_WARNING).value,
+                severity=(AlarmSeverity.CRITICAL if critical else AlarmSeverity.WARNING).value,
+                customer_id=customer_id,
+                message=(
+                    f"{label}: backup of {newest.snapshot_time:%Y-%m-%d %H:%M} UTC -- {' and '.join(what)}. "
+                    f"Possible ransomware; check the guest, or accept it as a normal change.{good}"
+                ),
+                entity_type="backup_group",
+                entity_id=anomaly.group.id,
+            )
+        )
+    return alarms
+
+
 def _attach_customer_names(db: Session, alarms: list[AlarmOut]) -> None:
     """Every alarm carries a bare `customer_id` from the two collectors
     above; this resolves each to a display name + the three-letter
@@ -497,6 +543,7 @@ def compute_alarms(db: Session, visible: set[uuid.UUID] | None) -> list[AlarmOut
         + _encryption_alarms(db, visible)
         + _key_store_alarms(db, visible)
         + _backup_gap_alarms(db, visible, now)
+        + _change_anomaly_alarms(db, visible, now)
     )
     _attach_customer_names(db, alarms)
     return alarms

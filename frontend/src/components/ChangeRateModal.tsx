@@ -45,7 +45,20 @@ export function ChangeRateModal({ groupId, workloadLabel, onClose }: ChangeRateM
     {
       key: "time",
       header: t("changeRate.backup"),
-      render: (row) => new Date(row.snapshot_time).toLocaleString(),
+      render: (row) => (
+        <>
+          {new Date(row.snapshot_time).toLocaleString()}
+          {row.anomaly && (
+            <>
+              {" "}
+              <StatusBadge
+                tone={row.anomaly_accepted ? "info" : row.anomaly === "critical" ? "danger" : "warning"}
+                label={row.anomaly_accepted ? t("changeAnomalies.accepted") : t("changeAnomalies.suspicious")}
+              />
+            </>
+          )}
+        </>
+      ),
       sortValue: (row) => row.snapshot_time,
     },
     {

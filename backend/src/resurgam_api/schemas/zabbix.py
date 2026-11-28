@@ -41,7 +41,9 @@ class ZabbixDatastoreDiscoveryEntry(BaseModel):
 class ZabbixDatastoreDiscoveryOut(BaseModel):
     """Zabbix's own required LLD envelope: a top-level `data` array."""
 
-    data: list[ZabbixDatastoreDiscoveryEntry]
+    data: list[ZabbixDatastoreDiscoveryEntry] = Field(
+        description="One entry per datastore, in Zabbix low-level discovery format."
+    )
 
 
 class ZabbixDatastoreUsageValue(BaseModel):
@@ -101,7 +103,9 @@ class ZabbixDatastoreUsageOut(BaseModel):
     measurement yet (never synced) are omitted rather than sent as zeros.
     """
 
-    datastores: list[ZabbixDatastoreUsageValue]
+    datastores: list[ZabbixDatastoreUsageValue] = Field(
+        description="One entry per datastore with at least one usage measurement."
+    )
 
 
 class ZabbixJobDiscoveryEntry(BaseModel):
@@ -127,7 +131,9 @@ class ZabbixJobDiscoveryEntry(BaseModel):
 class ZabbixJobDiscoveryOut(BaseModel):
     """Zabbix's own required LLD envelope: a top-level `data` array."""
 
-    data: list[ZabbixJobDiscoveryEntry]
+    data: list[ZabbixJobDiscoveryEntry] = Field(
+        description="One entry per PBS instance and task type, in Zabbix low-level discovery format."
+    )
 
 
 class ZabbixJobStatusValue(BaseModel):
@@ -146,7 +152,7 @@ class ZabbixJobStatusOut(BaseModel):
     """One flat payload covering every discovered (instance, task type)
     pair's most recent task -- meant as a single Zabbix master item."""
 
-    jobs: list[ZabbixJobStatusValue]
+    jobs: list[ZabbixJobStatusValue] = Field(description="The newest task per PBS instance and task type.")
 
 
 class ZabbixBackupGapsOut(BaseModel):
@@ -166,6 +172,17 @@ class ZabbixBackupGapsOut(BaseModel):
         description="Largest age in hours of a snapshot not copied offsite yet; -1 when no offsite copy is expected."
     )
     excepted: int = Field(description="Gaps accepted with an exception (for reference).")
+
+
+class ZabbixChangeAnomaliesOut(BaseModel):
+    """Change anomaly counts (ADR 0035) in one payload -- a single Zabbix master
+    item. Accepted backups are not counted."""
+
+    suspicious_workloads: int = Field(
+        description="Workloads with a backup in the last 14 days that changed far more than usual or whose data "
+        "stopped compressing, not accepted yet."
+    )
+    critical_workloads: int = Field(description="Of those, workloads where both signals fired (possible ransomware).")
 
 
 class ZabbixSetupOut(BaseModel):

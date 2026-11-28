@@ -3,6 +3,7 @@ from resurgam_api.models.application_group import ApplicationGroup, ApplicationG
 from resurgam_api.models.audit import AuditEvent
 from resurgam_api.models.backup_gaps import BackupGapException, GapExceptionKind, GuestGapReason, PveGuestBackupGap
 from resurgam_api.models.billing import PricingPlan
+from resurgam_api.models.change_anomaly import ChangeAnomalyAcceptance
 from resurgam_api.models.customer_file_index_settings import CustomerFileIndexSettings
 from resurgam_api.models.datastore import Datastore, DatastoreCustomerAssignment, DatastoreRole, PbsS3Endpoint
 from resurgam_api.models.disk_mount import DiskMount, DiskMountStatus
@@ -48,6 +49,7 @@ __all__ = [
     "BackupGroup",
     "BackupSnapshot",
     "BackupType",
+    "ChangeAnomalyAcceptance",
     "ConnectionHealthStatus",
     "Customer",
     "CustomerFileIndexSettings",

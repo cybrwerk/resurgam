@@ -25,7 +25,10 @@ class AlarmOut(BaseModel):
             "oldest snapshot not copied offsite yet is older than the critical / warning threshold), "
             "`offsite_copy_gap` (no checked offsite copy: a copy on the same PBS only, a target PBS not connected to "
             "RESURGAM, or no sync job although the protection policy requires Sync/DR). The offsite alarms are one per source datastore and customer; see "
-            "GET /backup-gaps for each workload."
+            "GET /backup-gaps for each workload. "
+            "`change_anomaly_critical` / `change_anomaly_warning` (a workload's backup changed far more than usual "
+            "and its data no longer compresses / one of the two -- possible ransomware; one per workload, see "
+            "GET /change-anomalies)."
         )
     )
     severity: str = Field(description="`critical` or `warning`.")

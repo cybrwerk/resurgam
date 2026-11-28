@@ -597,6 +597,10 @@ def sync_datastore_inventory(
                     size_bytes=snap.size,
                     crypt_mode=snap.crypt_mode,
                     key_fingerprint=snap.key_fingerprint,
+                    # Explicit, not the server default (transaction start):
+                    # compared with the group's last_synced_at to tell listed
+                    # backups from pruned ones (ADR 0035).
+                    last_synced_at=now,
                 )
             )
             group.last_backup_at = snapshot_time

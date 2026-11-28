@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Integer
+from sqlalchemy import BigInteger, Boolean, Float, Integer
 from sqlalchemy.orm import Mapped, mapped_column
 
 from resurgam_api.db import Base
@@ -44,3 +44,8 @@ class InstanceSettings(Base, UUIDPrimaryKeyMixin, CreatedAtMixin):
     # in `inventory/offsite.py`.
     offsite_lag_warning_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
     offsite_lag_critical_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    # ADR 0035: change anomaly thresholds. Null = the defaults in
+    # `inventory/change_anomaly.py` (5x the usual change, at least 1 GiB).
+    anomaly_change_factor: Mapped[float | None] = mapped_column(Float, nullable=True)
+    anomaly_min_changed_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)

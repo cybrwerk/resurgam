@@ -44,6 +44,8 @@ NOT_COUNTED_FULL_UPLOAD = "full_upload"
 NOT_COUNTED_OLDEST = "oldest_known"
 
 _DAY = timedelta(days=1)
+# A backup seen in the group's last sync carries (about) the same last_synced_at.
+_LISTED_TOLERANCE = timedelta(minutes=1)
 
 
 def added_bytes(snapshot: BackupSnapshot) -> int | None:
@@ -70,11 +72,15 @@ class SnapshotChange:
     has_figures: bool
     changed_bytes: int | None
     added_bytes: int | None
+    compressed_bytes: int | None
     # None = counts as change; else NOT_COUNTED_FULL_UPLOAD / NOT_COUNTED_OLDEST.
     not_counted_reason: str | None
     # The time this backup's upload covers: since the previous backup RESURGAM
     # knows of, at most the group's usual backup interval. None for the oldest.
     covers: timedelta | None = None
+    # Whether PBS listed the backup at the group's last sync (False = pruned
+    # since): the Collector refreshes `last_synced_at` of every listed one.
+    listed: bool = True
 
 
 @dataclass
@@ -119,6 +125,7 @@ def _snapshot_change(snapshot: BackupSnapshot, oldest_time: datetime | None) -> 
         has_figures=has,
         changed_bytes=snapshot.upload_bytes if has else None,
         added_bytes=added_bytes(snapshot) if has else None,
+        compressed_bytes=snapshot.upload_compressed_bytes if has else None,
         not_counted_reason=reason,
     )
 
@@ -201,6 +208,7 @@ def compute_change_rates(
         changes: list[SnapshotChange] = []
         for snapshot in by_group.get(group.id, []):
             change = _snapshot_change(snapshot, times[0] if times else None)
+            change.listed = snapshot.last_synced_at >= group.last_synced_at - _LISTED_TOLERANCE
             before = previous.get(snapshot.snapshot_time)
             if before is not None and interval is not None:
                 change.covers = min(snapshot.snapshot_time - before, interval)

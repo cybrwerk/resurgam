@@ -61,7 +61,8 @@
     "administrationAuditLog": "Audit Log",
     "collapseSidebar": "Collapse menu",
     "expandSidebar": "Expand menu",
-    "menu": "Menu"
+    "menu": "Menu",
+    "reportingChangeAnomalies": "Change Anomalies"
   },
   "common": {
     "loading": "Loading…",
@@ -2653,5 +2654,38 @@
     "everyHours_one": "every hour",
     "everyDays": "every {{count}} days",
     "everyDays_one": "daily"
+  },
+  "changeAnomalies": {
+    "title": "Change Anomalies",
+    "intro": "Backups that changed far more than usual, or whose data no longer compresses — what ransomware encrypting a guest looks like. Also caused by big planned changes (OS upgrade, database reload): check the guest, then accept the backup as a normal change or restore from the last backup before it.",
+    "none": "No unusual backups in the last 14 days",
+    "noneHint": "Every backup is checked against the 14 days before it once RESURGAM has read its upload statistics from PBS.",
+    "status": "Status",
+    "severity": {
+      "critical": "Possible ransomware",
+      "warning": "Unusual change"
+    },
+    "accepted": "Accepted",
+    "suspicious": "Unusual change",
+    "badgeHint": "A recent backup of this workload changed far more than usual or no longer compresses. Open Change Anomalies.",
+    "suspiciousBackups": "Suspicious backups (14 days)",
+    "volume": "{{changed}} changed, {{factor}}× the usual ({{usual}}/day)",
+    "volumeFromNothing": "{{changed}} changed, usually nothing",
+    "incompressible": "data no longer compresses ({{ratio}} %, usually {{usual}} %)",
+    "lastGood": "Last backup before it",
+    "lastGoodHint": "The newest backup before the first suspicious one that PBS still listed at the last sync: the suggested restore point.",
+    "noLastGood": "None left on PBS",
+    "acceptButton": "Accept as normal",
+    "accept": "Accept",
+    "acceptTitle": "Accept as normal change — {{workload}}",
+    "acceptIntro": "The backup of {{time}} then raises no alarm. Later backups are still checked. The reason is kept in the audit log and can't be changed.",
+    "reason": "Reason",
+    "reasonPlaceholder": "e.g. Windows feature update, planned",
+    "acceptedBy": "Accepted by {{who}}, {{when}}: {{reason}}",
+    "thresholdsNote": "Suspicious: at least {{factor}}× the usual change per day and at least {{min}}, or data that suddenly no longer compresses.",
+    "thresholdsTitle": "Thresholds",
+    "thresholdsIntro": "When a backup counts as suspicious. The usual is the median change per day of the 14 days before it.",
+    "factor": "Times the usual change",
+    "minChangedGib": "Minimum change (GiB)"
   }
 }

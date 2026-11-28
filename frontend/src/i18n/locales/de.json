@@ -61,7 +61,8 @@
     "administrationAuditLog": "Audit-Protokoll",
     "collapseSidebar": "Menü einklappen",
     "expandSidebar": "Menü ausklappen",
-    "menu": "Menü"
+    "menu": "Menü",
+    "reportingChangeAnomalies": "Änderungs-Anomalien"
   },
   "common": {
     "loading": "Wird geladen…",
@@ -2653,5 +2654,38 @@
     "everyHours_one": "stündlich",
     "everyDays": "alle {{count}} Tage",
     "everyDays_one": "täglich"
+  },
+  "changeAnomalies": {
+    "title": "Änderungs-Anomalien",
+    "intro": "Backups, die sich viel stärker als üblich geändert haben oder deren Daten sich nicht mehr komprimieren lassen – so sieht es aus, wenn Ransomware einen Gast verschlüsselt. Auch grosse geplante Änderungen (OS-Upgrade, Datenbank neu geladen) lösen es aus: Gast prüfen, dann das Backup als normale Änderung akzeptieren oder aus dem letzten Backup davor wiederherstellen.",
+    "none": "Keine ungewöhnlichen Backups in den letzten 14 Tagen",
+    "noneHint": "Jedes Backup wird mit den 14 Tagen davor verglichen, sobald RESURGAM seine Upload-Statistik von PBS gelesen hat.",
+    "status": "Status",
+    "severity": {
+      "critical": "Mögliche Ransomware",
+      "warning": "Ungewöhnliche Änderung"
+    },
+    "accepted": "Akzeptiert",
+    "suspicious": "Ungewöhnliche Änderung",
+    "badgeHint": "Ein neues Backup dieses Workloads hat sich viel stärker als üblich geändert oder lässt sich nicht mehr komprimieren. Änderungs-Anomalien öffnen.",
+    "suspiciousBackups": "Verdächtige Backups (14 Tage)",
+    "volume": "{{changed}} geändert, {{factor}}× üblich ({{usual}}/Tag)",
+    "volumeFromNothing": "{{changed}} geändert, sonst nichts",
+    "incompressible": "Daten nicht mehr komprimierbar ({{ratio}} %, sonst {{usual}} %)",
+    "lastGood": "Letztes Backup davor",
+    "lastGoodHint": "Das neueste Backup vor dem ersten verdächtigen, das PBS beim letzten Sync noch geführt hat: der vorgeschlagene Wiederherstellungspunkt.",
+    "noLastGood": "Keines mehr auf PBS",
+    "acceptButton": "Als normal akzeptieren",
+    "accept": "Akzeptieren",
+    "acceptTitle": "Als normale Änderung akzeptieren — {{workload}}",
+    "acceptIntro": "Das Backup vom {{time}} löst dann keinen Alarm mehr aus. Spätere Backups werden weiter geprüft. Die Begründung bleibt im Audit-Log und lässt sich nicht ändern.",
+    "reason": "Begründung",
+    "reasonPlaceholder": "z. B. Windows-Funktionsupdate, geplant",
+    "acceptedBy": "Akzeptiert von {{who}}, {{when}}: {{reason}}",
+    "thresholdsNote": "Verdächtig: mindestens {{factor}}× die übliche Änderung pro Tag und mindestens {{min}}, oder Daten, die sich plötzlich nicht mehr komprimieren lassen.",
+    "thresholdsTitle": "Schwellwerte",
+    "thresholdsIntro": "Ab wann ein Backup als verdächtig gilt. Üblich ist der Median der Änderung pro Tag in den 14 Tagen davor.",
+    "factor": "Vielfaches der üblichen Änderung",
+    "minChangedGib": "Mindeständerung (GiB)"
   }
 }
