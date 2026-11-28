@@ -4,6 +4,22 @@ Release notes for RESURGAM appliance releases. One `## <version>` section per re
 first -- `appliance/release/build-bundle.sh` copies the section for the version in `VERSION` into
 the signed update bundle, where the appliance's Updates page shows it before you apply it.
 
+## Unreleased
+
+- **Change rate per workload** (ADR 0034): how much each VM, container and host changes per day,
+  from PBS's own upload statistics in every backup's manifest. It shows both the changed data in the
+  guest and the new data on the datastore after compression and deduplication, with 7- and 30-day
+  averages that pruned backups don't lower.
+  - The Backups pages get a "Change rate" button per workload with a 30/90-day chart.
+  - Capacity & Trends shows what the backups add per day and the workloads adding the most.
+  - Tenant usage shows the change per tenant, for sizing only (not billed).
+  - Zabbix gets the data added in the last 24 h per datastore and the largest single workload
+    (template revision 0.3-4: re-import it).
+  - The Collector reads each backup's manifest once and backfills existing history over its next
+    runs. Migration 0076.
+  - API: `GET /backup-groups/{id}/change-rate`, `GET /datastores/{id}/change-rate`, new fields on
+    snapshots and customer billing.
+
 ## 0.3.2
 
 Monitoring, capacity and 3-2-1 on top of 0.3.1: a Zabbix template, a "full in N days" forecast, 3-2-1

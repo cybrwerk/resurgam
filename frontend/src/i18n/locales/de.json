@@ -1135,7 +1135,13 @@
     "s3Cache": "Cache {{percent}}% ({{used}} / {{total}})",
     "s3CacheHint": "Bei einem S3-Datastore meldet PBS als belegt/gesamt das lokale Cache-Dateisystem, nicht den Bucket. Ein voller Cache-Datenträger legt PBS trotzdem lahm, darum wird er wie jeder Datenträger überwacht.",
     "s3Traffic": "30 T: ↑ {{up}} · ↓ {{down}} · {{requests}} Anfragen",
-    "s3TrafficHint": "S3-Verkehr aus den Zählern von PBS, über die Messungen von RESURGAM summiert. Anbieter verrechnen unter Umständen Anfragen und Egress (Download)."
+    "s3TrafficHint": "S3-Verkehr aus den Zählern von PBS, über die Messungen von RESURGAM summiert. Anbieter verrechnen unter Umständen Anfragen und Egress (Download).",
+    "backupsAddPerDay": "Backups bringen / Tag",
+    "backupsAddPerDayHint": "Neue Daten pro Tag, die die Backups nach Komprimierung und Deduplizierung auf diesen Datastore bringen, gemittelt über 30 Tage (bevor Prune und Garbage Collection wieder Platz freigeben). Kopien von Sync-Jobs zählen nicht.",
+    "topChangers": "Grösste Änderung (30 Tage)",
+    "topChangersDatastore": "Datastore",
+    "changePending": "{{count}} Backups werden noch von PBS gelesen; die Zahlen kommen in den nächsten Collector-Läufen dazu.",
+    "changePending_one": "{{count}} Backup wird noch von PBS gelesen; die Zahlen kommen im nächsten Collector-Lauf dazu."
   },
   "pricingPlans": {
     "title": "Preispläne",
@@ -1177,7 +1183,10 @@
     "estimatedMonthlyCost": "Geschätzte monatliche Kosten",
     "exportCsv": "CSV exportieren",
     "s3Part": "davon {{size}} in S3",
-    "s3PartNotCharged": "davon {{size}} in S3 (nicht verrechnet)"
+    "s3PartNotCharged": "davon {{size}} in S3 (nicht verrechnet)",
+    "changePerDay": "Änderung / Tag (30 Tage)",
+    "changePerDayHint": "Zur Dimensionierung, nicht verrechnet: neue Daten pro Tag auf PBS nach Komprimierung und Deduplizierung; darunter, was sich in den Gästen geändert hat.",
+    "changedPerDay": "{{size}} in den Gästen geändert"
   },
   "recoveryEvidence": {
     "title": "Berichtszentrum",
@@ -2605,5 +2614,44 @@
     "s3MarkOffsiteTitle": "S3-Endpoint als offsite markieren",
     "s3MarkOnSiteIntro": "Datastores auf {{endpoint}} ({{host}}) zählen nicht mehr als offsite. Kopien dorthin gelten als \"Nur gleicher PBS\", und dort gespeicherte Backups brauchen eine Offsite-Kopie.",
     "s3MarkOffsiteIntro": "Datastores auf {{endpoint}} ({{host}}) zählen wieder als offsite."
+  },
+  "changeRate": {
+    "button": "Änderungsrate",
+    "open": "Zeigen, wie viel sich dieser Workload pro Tag ändert",
+    "title": "Änderungsrate — {{workload}}",
+    "lastDays": "Letzte {{count}} Tage",
+    "lastDays_one": "Letzter Tag",
+    "chartLabel": "Geänderte und hinzugekommene Daten pro Tag",
+    "dayTooltip": "{{day}}: {{changed}} geändert, {{added}} hinzugekommen ({{count}} Backups)",
+    "backup": "Backup",
+    "workload": "Workload",
+    "changed": "Geänderte Daten",
+    "added": "Neu im Datastore",
+    "changedPerDay7": "Geändert / Tag (7 Tage)",
+    "changedPerDay30": "Geändert / Tag (30 Tage)",
+    "addedPerDay7": "Neu / Tag (7 Tage)",
+    "addedPerDay30": "Neu / Tag (30 Tage)",
+    "changedHint": "Was sich im Gast seit dem vorherigen Backup geändert hat, unkomprimiert, wie PBS die hochgeladenen Chunks gezählt hat.",
+    "addedHint": "Neue Daten, die die Backups auf die Disk des Datastores gebracht haben, nach Komprimierung und Deduplizierung.",
+    "noFigures": "Noch nicht gelesen",
+    "noFiguresYet": "Noch keine Zahlen. RESURGAM liest sie in den nächsten Collector-Läufen von PBS.",
+    "notCounted": {
+      "full_upload": "Der grösste Teil dieses Uploads lag schon im Datastore: PBS hatte kein brauchbares vorheriges Backup zum Vergleich und hat die ganze Disk hochgeladen. Zählt nicht als Änderung.",
+      "oldest_known": "Das älteste Backup, das RESURGAM von diesem Workload kennt, möglicherweise sein erstes, das alles hochlädt. Zählt nicht als Änderung."
+    },
+    "notCountedShort": {
+      "full_upload": "Voll-Upload",
+      "oldest_known": "ältestes"
+    },
+    "notCountedLegend": "Tag mit einem Backup, das nicht als Änderung zählt",
+    "isCopy": "Das ist eine Kopie eines Sync-Jobs. Sie trägt die Zahlen des Original-Backups und zählt nicht in den Summen von Datastore oder Tenant.",
+    "coverage": "Zahlen für {{with}} von {{total}} Backups in diesem Zeitraum. Die übrigen werden noch von PBS gelesen oder wurden vorher schon gelöscht (Prune).",
+    "copy": "Kopie",
+    "explanation": "Aus den Upload-Statistiken, die PBS zu jedem Backup führt. Geht die Dirty Bitmap verloren (z. B. nach einem VM-Neustart), liest PBS die ganze Disk, lädt aber weiterhin nur die Chunks hoch, die sich vom vorherigen Backup unterscheiden. Die Zahl bleibt also die echte Änderung.",
+    "interval": "Gesichert {{interval}}. Die Zahlen pro Tag beziehen sich auf die Zeit zwischen den Backups, gelöschte (Prune) Backups senken sie also nicht.",
+    "everyHours": "alle {{count}} Stunden",
+    "everyHours_one": "stündlich",
+    "everyDays": "alle {{count}} Tage",
+    "everyDays_one": "täglich"
   }
 }

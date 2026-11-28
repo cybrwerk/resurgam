@@ -28,7 +28,7 @@ zabbix_export:
         {$RESURGAM.GAPS.UNPROTECTED.MAX}. The offsite lag thresholds are set in RESURGAM (3-2-1 Gaps page).
       vendor:
         name: RESURGAM
-        version: 0.3-3
+        version: 0.3-4
       groups:
         - name: Templates/Applications
       items:
@@ -379,6 +379,79 @@ zabbix_export:
                 - type: JSONPATH
                   parameters:
                     - '$.datastores[?(@.datastore_id == ''{#DATASTORE_ID}'')].growth_bytes_per_day.first()'
+                  error_handler: DISCARD_VALUE
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 6h
+              master_item:
+                key: resurgam.datastores.usage
+              tags:
+                - tag: component
+                  value: storage
+                - tag: datastore
+                  value: '{#DATASTORE_NAME}'
+                - tag: pbs
+                  value: '{#PBS_INSTANCE_NAME}'
+            - uuid: 9257d0e4daa04914bd2379e06e3898a4
+              name: 'Datastore [{#PBS_INSTANCE_NAME}/{#DATASTORE_NAME}]: Data added by backups (24h)'
+              type: DEPENDENT
+              key: 'resurgam.datastore.change_added_24h[{#DATASTORE_ID}]'
+              delay: '0'
+              units: B
+              description: 'New data the backups of the last 24 hours put on the datastore, after compression and deduplication (PBS upload statistics, sync-job copies left out). Empty until RESURGAM has read the figures.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.datastores[?(@.datastore_id == ''{#DATASTORE_ID}'')].change_added_bytes_24h.first()'
+                  error_handler: DISCARD_VALUE
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 6h
+              master_item:
+                key: resurgam.datastores.usage
+              tags:
+                - tag: component
+                  value: storage
+                - tag: datastore
+                  value: '{#DATASTORE_NAME}'
+                - tag: pbs
+                  value: '{#PBS_INSTANCE_NAME}'
+            - uuid: b4e97c22fe03479faa487cb1f51b62b8
+              name: 'Datastore [{#PBS_INSTANCE_NAME}/{#DATASTORE_NAME}]: Largest workload change (24h)'
+              type: DEPENDENT
+              key: 'resurgam.datastore.change_top_added_24h[{#DATASTORE_ID}]'
+              delay: '0'
+              units: B
+              description: 'Added data of the single workload that added the most in the last 24 hours.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.datastores[?(@.datastore_id == ''{#DATASTORE_ID}'')].change_top_workload_added_bytes_24h.first()'
+                  error_handler: DISCARD_VALUE
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 6h
+              master_item:
+                key: resurgam.datastores.usage
+              tags:
+                - tag: component
+                  value: storage
+                - tag: datastore
+                  value: '{#DATASTORE_NAME}'
+                - tag: pbs
+                  value: '{#PBS_INSTANCE_NAME}'
+            - uuid: a0c2a0b4cd1640dda063f0d53acdd5e6
+              name: 'Datastore [{#PBS_INSTANCE_NAME}/{#DATASTORE_NAME}]: Largest workload change (24h): workload'
+              type: DEPENDENT
+              key: 'resurgam.datastore.change_top_workload[{#DATASTORE_ID}]'
+              delay: '0'
+              value_type: CHAR
+              trends: '0'
+              description: 'Which workload added the most data in the last 24 hours, e.g. web01 (101).'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.datastores[?(@.datastore_id == ''{#DATASTORE_ID}'')].change_top_workload.first()'
                   error_handler: DISCARD_VALUE
                 - type: DISCARD_UNCHANGED_HEARTBEAT
                   parameters:

@@ -24,6 +24,7 @@ from resurgam_api.connectivity.models import (
     S3EndpointListResult,
     S3Statistics,
     SnapshotListResult,
+    SnapshotUploadStats,
     SyncJobListResult,
     TaskListResult,
     TaskLogLine,
@@ -268,6 +269,54 @@ def get_s3_statistics(
         )
     except (TypeError, ValueError):
         return None
+
+
+def get_snapshot_upload_stats(
+    host: str,
+    port: int,
+    trust: TrustConfig,
+    token: str,
+    timeout: float,
+    *,
+    store: str,
+    namespace: str,
+    backup_type: str,
+    backup_id: str,
+    backup_time: int,
+) -> SnapshotUploadStats:
+    """A snapshot's upload statistics from its manifest (ADR 0034), via
+    `GET /admin/datastore/{store}/download-decoded` with
+    `file-name=index.json.blob` (needs `Datastore.Read`). The response is the
+    manifest itself, not a `{"data": ...}` envelope (confirmed live, PBS 4.2).
+    """
+    params: dict = {
+        "backup-type": backup_type,
+        "backup-id": backup_id,
+        "backup-time": backup_time,
+        "file-name": "index.json.blob",
+    }
+    if namespace:
+        params["ns"] = namespace
+    body, error = _get_full_response(
+        host, port, trust, token, f"/api2/json/admin/datastore/{store}/download-decoded", timeout, params=params
+    )
+    if error is not None:
+        if error.startswith(("HTTP 400", "HTTP 404")):
+            return SnapshotUploadStats(state="unavailable")
+        return SnapshotUploadStats(state=None)
+    stats = body.get("unprotected", {}).get("chunk_upload_stats") if isinstance(body, dict) else None
+    if not isinstance(stats, dict):
+        return SnapshotUploadStats(state="absent")
+    try:
+        return SnapshotUploadStats(
+            state="ok",
+            chunk_count=int(stats["count"]),
+            size=int(stats["size"]),
+            compressed_size=int(stats["compressed_size"]),
+            duplicates=int(stats["duplicates"]),
+        )
+    except (KeyError, TypeError, ValueError):
+        return SnapshotUploadStats(state="absent")
 
 
 def _datastore_config_item_path(name: str) -> str:

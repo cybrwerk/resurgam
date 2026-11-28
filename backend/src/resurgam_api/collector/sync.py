@@ -1,6 +1,6 @@
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -11,6 +11,7 @@ from resurgam_api.connectivity.pbs_api import (
     get_group_notes,
     get_s3_statistics,
     get_server_timezone,
+    get_snapshot_upload_stats,
     list_acl_entries,
     list_datastore_usage,
     list_datastores,
@@ -75,6 +76,7 @@ class InventorySyncResult:
     snapshots_updated: int = 0
     usage_captured: bool = False
     file_index_entries_purged: int = 0
+    upload_stats_read: int = 0
     error: str | None = None
 
 
@@ -332,6 +334,85 @@ def _purge_orphaned_file_index_entries(
     return purged
 
 
+# How long a snapshot without a readable manifest may still be a backup in
+# progress (PBS lists those too) before it is marked "unavailable" for good.
+_UPLOAD_STATS_SETTLE = timedelta(hours=24)
+
+
+def _read_upload_stats(
+    db: Session,
+    settings: Settings,
+    instance: PbsInstance,
+    token: str,
+    trust: TrustConfig,
+    datastore: Datastore,
+    grouped: dict[tuple[str, str, str], list[RemoteSnapshot]],
+) -> int:
+    """Read the manifest upload statistics (ADR 0034) of up to
+    `change_rate_manifest_reads_per_pass` snapshots without them, newest
+    first. A snapshot PBS no longer lists while it still lists its group was
+    pruned before it was read and is marked "unavailable" without a call. A snapshot whose
+    read failed for a passing reason, or a recent one without a manifest yet,
+    keeps a null state and is tried again next pass. Returns how many were
+    read."""
+    limit = settings.change_rate_manifest_reads_per_pass
+    if limit <= 0:
+        return 0
+    present = {key: {snap.backup_time for snap in snaps} for key, snaps in grouped.items()}
+    pending = (
+        db.query(BackupSnapshot, BackupGroup)
+        .join(BackupGroup, BackupGroup.id == BackupSnapshot.backup_group_id)
+        .filter(BackupGroup.datastore_id == datastore.id, BackupSnapshot.upload_stats_state.is_(None))
+        .order_by(BackupSnapshot.snapshot_time.desc())
+        .all()
+    )
+    stored = failures = 0
+    now = datetime.now(UTC)
+    for snapshot, group in pending:
+        backup_time = int(snapshot.snapshot_time.timestamp())
+        key = (group.namespace or "", group.backup_type, group.backup_id)
+        listed = present.get(key)
+        if listed is None:
+            # The whole group is missing from this listing: removed, or a
+            # namespace PBS didn't answer for. Leave it for a later pass.
+            continue
+        if backup_time not in listed:
+            # PBS lists the group but not this snapshot: pruned (prune also
+            # thins out the middle of the history) before it was read.
+            snapshot.upload_stats_state = "unavailable"
+            continue
+        if stored >= limit or failures >= 3:
+            # Several failed reads: PBS is unreachable or struggling, don't
+            # spend the rest of the pass on calls that fail the same way.
+            continue
+        stats = get_snapshot_upload_stats(
+            instance.host,
+            instance.port,
+            trust,
+            token,
+            settings.connectivity_timeout_seconds,
+            store=datastore.name,
+            namespace=key[0],
+            backup_type=key[1],
+            backup_id=key[2],
+            backup_time=backup_time,
+        )
+        if stats.state is None:
+            failures += 1
+            continue
+        if stats.state == "unavailable" and now - snapshot.snapshot_time < _UPLOAD_STATS_SETTLE:
+            # A backup still running is listed without a manifest yet.
+            continue
+        snapshot.upload_stats_state = stats.state
+        snapshot.upload_chunk_count = stats.chunk_count
+        snapshot.upload_bytes = stats.size
+        snapshot.upload_compressed_bytes = stats.compressed_size
+        snapshot.upload_duplicate_chunks = stats.duplicates
+        stored += 1
+    db.flush()
+    return stored
+
+
 def sync_datastore_inventory(
     db: Session, settings: Settings, datastore: Datastore, remote_usage: RemoteDatastoreUsage | None = None
 ) -> InventorySyncResult:
@@ -551,6 +632,7 @@ def sync_datastore_inventory(
     file_index_entries_purged = _purge_orphaned_file_index_entries(db, datastore, grouped)
 
     db.flush()
+    upload_stats_read = _read_upload_stats(db, settings, instance, token, trust, datastore, grouped)
     s3_stats = None
     if remote_usage is not None and remote_usage.backend_type == "s3":
         # Not in the usage listing: one status call per S3 datastore.
@@ -567,6 +649,7 @@ def sync_datastore_inventory(
         snapshots_updated=snapshots_updated,
         usage_captured=usage_captured,
         file_index_entries_purged=file_index_entries_purged,
+        upload_stats_read=upload_stats_read,
     )
 
 

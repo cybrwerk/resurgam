@@ -68,6 +68,8 @@ import type {
   DatastoreOut,
   DatastoreRole,
   DatastoreUsageOut,
+  DatastoreChangeRateOut,
+  GroupChangeRateOut,
   JobCapabilitiesOut,
   FileIndexDefaultExcludePatternsOut,
   FileIndexEntryOut,
@@ -676,11 +678,15 @@ export const datastoresApi = {
       `/datastores/${id}/backup-groups${options?.includeSuperseded ? "?include_superseded=true" : ""}`,
     ),
   usage: (id: string) => apiRequest<DatastoreUsageOut>(`/datastores/${id}/usage`),
+  changeRate: (id: string, days = 30, limit = 10) =>
+    apiRequest<DatastoreChangeRateOut>(`/datastores/${id}/change-rate?days=${days}&limit=${limit}`),
   /** Store (or replace) the PBS encryption keyfile content; write-only, never read back. */
 };
 
 export const inventoryApi = {
   snapshots: (groupId: string) => apiRequest<BackupSnapshotOut[]>(`/backup-groups/${groupId}/snapshots`),
+  changeRate: (groupId: string, days = 30) =>
+    apiRequest<GroupChangeRateOut>(`/backup-groups/${groupId}/change-rate?days=${days}`),
   assignProtectionPolicy: (groupId: string, protectionPolicyId: string) =>
     apiRequest<BackupGroupOut>(`/backup-groups/${groupId}/assign-policy`, {
       method: "POST",

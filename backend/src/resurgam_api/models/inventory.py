@@ -220,6 +220,15 @@ class BackupSnapshot(Base, UUIDPrimaryKeyMixin):
     crypt_mode: Mapped[str | None] = mapped_column(String(20), nullable=True)
     # The encryption key's fingerprint ("ad:a6:9b:...") for an encrypted snapshot.
     key_fingerprint: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # PBS's `chunk_upload_stats` from the snapshot manifest (ADR 0034): what
+    # this backup uploaded. Read once per snapshot by the Collector;
+    # `upload_stats_state` is null until then, else "ok", "absent" (no stats
+    # in the manifest) or "unavailable" (PBS answered 400/404).
+    upload_chunk_count: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    upload_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    upload_compressed_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    upload_duplicate_chunks: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    upload_stats_state: Mapped[str | None] = mapped_column(String(20), nullable=True)
     last_synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 

@@ -66,6 +66,7 @@ def _make_datastore(db_session, instance: PbsInstance, name="store1") -> Datasto
 class _FakeSettings:
     secrets_local_encryption_key = _ENCRYPTION_KEY
     connectivity_timeout_seconds = 5.0
+    change_rate_manifest_reads_per_pass = 200
 
 
 def test_first_sync_creates_groups_and_snapshots(db_session, monkeypatch):

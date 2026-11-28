@@ -1,10 +1,20 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { customersApi, datastoresApi } from "../api/resources";
-import type { CapacityForecastOut, DatastoreOut, DatastoreUsageOut, S3TrafficOut } from "../api/types";
+import type {
+  CapacityForecastOut,
+  DatastoreChangeRateOut,
+  DatastoreOut,
+  DatastoreUsageOut,
+  S3TrafficOut,
+  WorkloadChangeOut,
+} from "../api/types";
+import { ChangeRateModal } from "../components/ChangeRateModal";
 import { DataTable, type DataTableColumn } from "../components/DataTable";
 import { PageHeader } from "../components/PageHeader";
+import { Panel } from "../components/Panel";
 import { QueryState } from "../components/QueryState";
 import { StatusBadge, type StatusTone } from "../components/StatusBadge";
 import { formatBytes } from "../lib/formatBytes";
@@ -42,6 +52,7 @@ function totalRequests(traffic: S3TrafficOut): number {
 interface Row {
   datastore: DatastoreOut;
   usage: DatastoreUsageOut | undefined;
+  changeRate: DatastoreChangeRateOut | undefined;
   isLoading: boolean;
 }
 
@@ -87,6 +98,16 @@ export function CapacityTrendsPage() {
     })),
   });
 
+  // ADR 0034: change rate per datastore, with its top workloads.
+  const changeRateQueries = useQueries({
+    queries: (datastoresQuery.data ?? []).map((datastore) => ({
+      queryKey: ["datastore-change-rate", datastore.id],
+      queryFn: () => datastoresApi.changeRate(datastore.id, 30, 10),
+    })),
+  });
+  const [changeDatastoreId, setChangeDatastoreId] = useState("");
+  const [openWorkload, setOpenWorkload] = useState<WorkloadChangeOut | null>(null);
+
   const customerNameFor = (id: string | null) => {
     if (!id) return t("datastores.unassigned");
     return customersQuery.data?.find((c) => c.id === id)?.name ?? id;
@@ -95,6 +116,7 @@ export function CapacityTrendsPage() {
   const rows: Row[] = (datastoresQuery.data ?? []).map((datastore, index) => ({
     datastore,
     usage: usageQueries[index]?.data,
+    changeRate: changeRateQueries[index]?.data,
     isLoading: usageQueries[index]?.isLoading ?? false,
   }));
 
@@ -205,6 +227,15 @@ export function CapacityTrendsPage() {
       render: (row) => formatChange(row.usage?.forecast.growth_bytes_per_day ?? null),
     },
     {
+      key: "changeRate",
+      header: t("capacityTrends.backupsAddPerDay"),
+      render: (row) => {
+        const rate = row.changeRate;
+        if (!rate || rate.workloads_with_figures === 0) return <span className="mutedText">—</span>;
+        return <span title={t("capacityTrends.backupsAddPerDayHint")}>{formatBytes(rate.added_bytes_per_day_30d)}</span>;
+      },
+    },
+    {
       key: "fullIn",
       header: t("capacityTrends.fullIn"),
       render: (row) => (row.isLoading ? "…" : renderFullIn(row.usage?.forecast)),
@@ -219,12 +250,95 @@ export function CapacityTrendsPage() {
     },
   ];
 
+  const selectedIndex = Math.max(
+    0,
+    (datastoresQuery.data ?? []).findIndex((d) => d.id === changeDatastoreId),
+  );
+  const selectedRate = rows[selectedIndex]?.changeRate;
+
+  const topColumns: DataTableColumn<WorkloadChangeOut>[] = [
+    {
+      key: "workload",
+      header: t("changeRate.workload"),
+      render: (w) => (
+        <>
+          {w.workload_label} {w.is_copy && <StatusBadge tone="info" label={t("changeRate.copy")} />}
+        </>
+      ),
+    },
+    {
+      key: "addedPerDay7",
+      header: t("changeRate.addedPerDay7"),
+      render: (w) => (w.summary.added_bytes_per_day_7d === null ? "—" : formatBytes(w.summary.added_bytes_per_day_7d)),
+    },
+    {
+      key: "addedPerDay",
+      header: t("changeRate.addedPerDay30"),
+      render: (w) => (w.summary.added_bytes_per_day_30d === null ? "—" : formatBytes(w.summary.added_bytes_per_day_30d)),
+    },
+    {
+      key: "changedPerDay",
+      header: t("changeRate.changedPerDay30"),
+      render: (w) =>
+        w.summary.changed_bytes_per_day_30d === null ? "—" : formatBytes(w.summary.changed_bytes_per_day_30d),
+    },
+  ];
+
   return (
     <div>
       <PageHeader title={t("capacityTrends.title")} />
       <QueryState query={datastoresQuery} isEmpty={(data) => data.length === 0}>
-        {() => <DataTable columns={columns} rows={rows} rowKey={(row) => row.datastore.id} />}
+        {(datastores) => (
+          <>
+            <DataTable columns={columns} rows={rows} rowKey={(row) => row.datastore.id} />
+            <Panel
+              title={t("capacityTrends.topChangers")}
+              padded={false}
+              actions={
+                datastores.length > 1 && (
+                  <select
+                    className="select"
+                    aria-label={t("capacityTrends.topChangersDatastore")}
+                    value={datastores[selectedIndex]?.id ?? ""}
+                    onChange={(e) => setChangeDatastoreId(e.target.value)}
+                  >
+                    {datastores.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                )
+              }
+            >
+              {!selectedRate || selectedRate.workloads_with_figures === 0 ? (
+                <p className="mutedText panelBody">{t("changeRate.noFiguresYet")}</p>
+              ) : (
+                <>
+                  {selectedRate.snapshots_pending > 0 && (
+                    <p className="mutedText panelBody">
+                      {t("capacityTrends.changePending", { count: selectedRate.snapshots_pending })}
+                    </p>
+                  )}
+                  <DataTable
+                    columns={topColumns}
+                    rows={selectedRate.top}
+                    rowKey={(w) => w.backup_group_id}
+                    onRowClick={(w) => setOpenWorkload(w)}
+                  />
+                </>
+              )}
+            </Panel>
+          </>
+        )}
       </QueryState>
+      {openWorkload && (
+        <ChangeRateModal
+          groupId={openWorkload.backup_group_id}
+          workloadLabel={openWorkload.workload_label}
+          onClose={() => setOpenWorkload(null)}
+        />
+      )}
     </div>
   );
 }

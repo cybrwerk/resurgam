@@ -1135,7 +1135,13 @@
     "s3Cache": "Cache {{percent}}% ({{used}} / {{total}})",
     "s3CacheHint": "For an S3 datastore PBS reports the local cache filesystem as used/total, not the bucket. A full cache disk still breaks PBS, so this is watched like any disk.",
     "s3Traffic": "30 d: ↑ {{up}} · ↓ {{down}} · {{requests}} requests",
-    "s3TrafficHint": "S3 traffic from PBS's own counters, summed over RESURGAM's measurements. Providers may bill requests and egress (download)."
+    "s3TrafficHint": "S3 traffic from PBS's own counters, summed over RESURGAM's measurements. Providers may bill requests and egress (download).",
+    "backupsAddPerDay": "Backups add / day",
+    "backupsAddPerDayHint": "New data per day the backups put on this datastore after compression and deduplication, averaged over 30 days (before prune and garbage collection free space again). Sync-job copies are left out.",
+    "topChangers": "Largest change (30 days)",
+    "topChangersDatastore": "Datastore",
+    "changePending": "{{count}} backups are still being read from PBS; the figures fill in over the next Collector runs.",
+    "changePending_one": "{{count}} backup is still being read from PBS; the figures fill in over the next Collector run."
   },
   "pricingPlans": {
     "title": "Pricing Plans",
@@ -1177,7 +1183,10 @@
     "estimatedMonthlyCost": "Estimated monthly cost",
     "exportCsv": "Export CSV",
     "s3Part": "incl. {{size}} in S3",
-    "s3PartNotCharged": "incl. {{size}} in S3 (not charged)"
+    "s3PartNotCharged": "incl. {{size}} in S3 (not charged)",
+    "changePerDay": "Change / day (30 days)",
+    "changePerDayHint": "For sizing, not billed: new data per day on PBS after compression and deduplication; below it, what changed in the guests.",
+    "changedPerDay": "{{size}} changed in the guests"
   },
   "recoveryEvidence": {
     "title": "Report Center",
@@ -2605,5 +2614,44 @@
     "s3MarkOffsiteTitle": "Mark S3 endpoint offsite",
     "s3MarkOnSiteIntro": "Datastores on {{endpoint}} ({{host}}) will no longer count as offsite. Copies there become \"Same PBS only\" and backups stored there need an offsite copy.",
     "s3MarkOffsiteIntro": "Datastores on {{endpoint}} ({{host}}) will count as offsite again."
+  },
+  "changeRate": {
+    "button": "Change rate",
+    "open": "Show how much this workload changes per day",
+    "title": "Change rate — {{workload}}",
+    "lastDays": "Last {{count}} days",
+    "lastDays_one": "Last day",
+    "chartLabel": "Changed and added data per day",
+    "dayTooltip": "{{day}}: {{changed}} changed, {{added}} added ({{count}} backups)",
+    "backup": "Backup",
+    "workload": "Workload",
+    "changed": "Changed data",
+    "added": "Added to the datastore",
+    "changedPerDay7": "Changed / day (7 days)",
+    "changedPerDay30": "Changed / day (30 days)",
+    "addedPerDay7": "Added / day (7 days)",
+    "addedPerDay30": "Added / day (30 days)",
+    "changedHint": "What changed in the guest since its previous backup, uncompressed, as PBS counted the uploaded chunks.",
+    "addedHint": "New data the backups put on the datastore's disk, after compression and deduplication.",
+    "noFigures": "Not read yet",
+    "noFiguresYet": "No figures yet. RESURGAM reads them from PBS over the next Collector runs.",
+    "notCounted": {
+      "full_upload": "Most of this upload was already on the datastore: PBS had no usable previous backup to compare against and uploaded the whole disk. Not counted as change.",
+      "oldest_known": "The oldest backup RESURGAM knows of this workload, possibly its first, which uploads everything. Not counted as change."
+    },
+    "notCountedShort": {
+      "full_upload": "full upload",
+      "oldest_known": "oldest"
+    },
+    "notCountedLegend": "Day with a backup not counted as change",
+    "isCopy": "This is a copy made by a sync job. It carries the original backup's figures and is not counted in datastore or tenant totals.",
+    "coverage": "Figures for {{with}} of {{total}} backups in this time. The rest are still being read from PBS, or were pruned before they could be.",
+    "copy": "copy",
+    "explanation": "From PBS's own upload statistics for each backup. A lost dirty bitmap (e.g. after a VM restart) makes PBS read the whole disk, but it still uploads only the chunks that differ from the previous backup, so the figure stays the real change.",
+    "interval": "Backed up {{interval}}. Per-day figures cover the time between backups, so pruned backups don't lower them.",
+    "everyHours": "every {{count}} hours",
+    "everyHours_one": "every hour",
+    "everyDays": "every {{count}} days",
+    "everyDays_one": "daily"
   }
 }

@@ -298,7 +298,7 @@ appliance's address already filled in, and lists every value to enter in Zabbix.
 | What | Item(s) | Trigger(s) |
 |---|---|---|
 | API | readiness, every minute | "API is not ready" (high), "API unreachable" -- no answer for 10 min (high) |
-| Each datastore (discovered) | used %, used, available, total size, time since last measurement, net growth per day, full in (days; -1 = no full date) | "filling up" > `{$RESURGAM.DATASTORE.PUSED.WARN}` (warning), "almost full" > `{$RESURGAM.DATASTORE.PUSED.CRIT}` (high), "will be full within weeks" <= `{$RESURGAM.DATASTORE.FULL.DAYS.WARN}` days (warning), "will be full soon" <= `{$RESURGAM.DATASTORE.FULL.DAYS.CRIT}` days (high), "not measured for a while" > `{$RESURGAM.DATA.AGE.MAX}` (average) |
+| Each datastore (discovered) | used %, used, available, total size, time since last measurement, net growth per day, full in (days; -1 = no full date), data added by backups in the last 24 h, the workload that added the most in that time (bytes and name; see *Change rate per workload*) | "filling up" > `{$RESURGAM.DATASTORE.PUSED.WARN}` (warning), "almost full" > `{$RESURGAM.DATASTORE.PUSED.CRIT}` (high), "will be full within weeks" <= `{$RESURGAM.DATASTORE.FULL.DAYS.WARN}` days (warning), "will be full soon" <= `{$RESURGAM.DATASTORE.FULL.DAYS.CRIT}` days (high), "not measured for a while" > `{$RESURGAM.DATA.AGE.MAX}` (average) |
 | Each PBS × task type (discovered: backup, verify, prune, garbage_collection, sync) | status of the newest task, time since it started | "Last … task failed" (average), "No … task for too long" > `{$RESURGAM.JOB.AGE.MAX}` (warning) |
 | 3-2-1 gaps | guests in no backup job, offsite copy gaps, critical offsite gaps, largest offsite lag (hours; -1 = no copy expected) | "PVE guests without a backup job" > `{$RESURGAM.GAPS.UNPROTECTED.MAX}` (warning), "Workloads without a current offsite copy" > 0 (warning), "Offsite copies missing or far behind" > 0 (high). Same counting as *3-2-1 gaps*; accepted gaps are not counted |
 
@@ -425,6 +425,44 @@ Alarms: *datastore full soon* (warning at 30 days, critical at 14) shows on the 
 out through the alert mailer like every other alarm. It is not raised when the usage alarm
 (80 % / 95 % used) already has the same or a higher severity, so one datastore does not report the
 same problem twice.
+
+### Change rate per workload
+
+How much does a VM change per day? RESURGAM reads it from PBS itself (design: ADR 0034). Every backup's
+manifest holds PBS's upload statistics: the chunks the backup uploaded, their size before and after
+compression, and how many of them the datastore already had. RESURGAM reads them once per backup.
+After an update the Collector fills in the existing history over its next runs (200 backups per
+datastore and run, newest first). Nothing new is needed on PBS: the token's `Datastore.Read` is enough.
+
+Two figures per backup:
+
+- **Changed data**: what changed in the guest since its previous backup, uncompressed, in steps of the
+  4 MiB chunks of a VM disk. A lost dirty bitmap (VM restarted, stopped VM) makes the backup read the
+  whole disk, but PBS still uploads only the chunks that differ from the previous backup. The figure
+  stays the real change.
+- **Added to the datastore**: the new data on PBS's disk, after compression and deduplication. Uploaded
+  chunks the datastore already had (from another VM, or an older backup) take no space; RESURGAM
+  subtracts their share.
+
+Some backups don't count as change. A **full upload** happens when PBS had no usable previous backup to
+compare against, and most of its chunks were already on the datastore. The **oldest backup RESURGAM
+knows** of a workload may be its first, which uploads everything. Their added data still counts.
+
+The averages per day (7 and 30 days) divide by the time the backups cover, not by calendar days.
+Prune keeps only some older backups, and each kept one still holds only the change since the backup
+before it. A VM backed up every 2 hours counts blocks rewritten between two backups every time: the
+figure is what the backups transfer and store.
+
+Where you see it:
+
+- **Backups pages**: the **Change rate** button of a workload shows the averages, a chart of the last
+  30 or 90 days, and every backup's figures.
+- **Reporting → Capacity & Trends**: "Backups add / day" per datastore, and the workloads adding the
+  most data. A workload copied by a sync job shows on the target datastore as a "copy": the copy
+  carries the original's figures and is not counted twice.
+- **Reporting → Tenant usage**: change per day per tenant, for sizing. It is not billed; billing stays
+  on stored GB.
+- **Zabbix** and the API: `GET /backup-groups/{id}/change-rate`, `GET /datastores/{id}/change-rate`.
 
 ### 3-2-1 gaps: unprotected guests and offsite copies
 

@@ -10,6 +10,7 @@ import { FileIndexExcludePatternsModal } from "../components/FileIndexExcludePat
 import { InlineAlert } from "../components/InlineAlert";
 import { PageHeader } from "../components/PageHeader";
 import { PriorGenerationsModal } from "../components/PriorGenerationsModal";
+import { ChangeRateModal } from "../components/ChangeRateModal";
 import { RestorePointsModal } from "../components/RestorePointsModal";
 import { StatusBadge } from "../components/StatusBadge";
 import { EncryptionBadge } from "../components/EncryptionBadge";
@@ -54,6 +55,7 @@ export function ProtectedWorkloadsPage({ titleKey, backupType }: ProtectedWorklo
   const [selectedGroup, setSelectedGroup] = useState<BackupGroupOut | null>(null);
   const [excludePatternsGroup, setExcludePatternsGroup] = useState<BackupGroupOut | null>(null);
   const [historyGroup, setHistoryGroup] = useState<BackupGroupOut | null>(null);
+  const [changeRateGroup, setChangeRateGroup] = useState<BackupGroupOut | null>(null);
 
   const customersQuery = useQuery({ queryKey: ["customers"], queryFn: customersApi.list });
   const instancesQuery = useQuery({ queryKey: ["pbs-instances"], queryFn: pbsInstancesApi.list });
@@ -241,6 +243,15 @@ export function ProtectedWorkloadsPage({ titleKey, backupType }: ProtectedWorklo
           <button
             type="button"
             className={`button buttonGhost ${styles.compactButton}`}
+            title={t("changeRate.open")}
+            aria-label={t("changeRate.open")}
+            onClick={() => setChangeRateGroup(row)}
+          >
+            {t("changeRate.button")}
+          </button>
+          <button
+            type="button"
+            className={`button buttonGhost ${styles.compactButton}`}
             title={t("protectedWorkloads.viewPriorGenerations")}
             aria-label={t("protectedWorkloads.viewPriorGenerations")}
             onClick={() => setHistoryGroup(row)}
@@ -336,6 +347,14 @@ export function ProtectedWorkloadsPage({ titleKey, backupType }: ProtectedWorklo
           onSaved={() => {
             for (const id of datastoreIds) queryClient.invalidateQueries({ queryKey: ["backup-groups", id] });
           }}
+        />
+      )}
+
+      {changeRateGroup && (
+        <ChangeRateModal
+          groupId={changeRateGroup.id}
+          workloadLabel={workloadLabel(changeRateGroup)}
+          onClose={() => setChangeRateGroup(null)}
         />
       )}
 

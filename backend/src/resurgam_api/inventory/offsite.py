@@ -395,6 +395,18 @@ def _edge_is_offsite(
     return target is not None and source is not None and target.pbs_instance_id != source.pbs_instance_id
 
 
+def copy_group_ids(db: Session, groups: list[BackupGroup], edges: list[CopyEdge] | None = None) -> set[uuid.UUID]:
+    """The groups in `groups` that are copies: on an offsite-role datastore,
+    or in the namespace a sync job writes to -- the same rule
+    `evaluate_offsite` uses, without evaluating anything."""
+    if edges is None:
+        edges = build_copy_edges(db)
+    offsite_role = {
+        a.datastore_id for a in db.query(DatastoreCustomerAssignment).filter_by(role=DatastoreRole.OFFSITE.value).all()
+    }
+    return {g.id for g in groups if g.datastore_id in offsite_role or _is_copy(g, edges)}
+
+
 def _is_copy(group: BackupGroup, edges: list[CopyEdge]) -> bool:
     """On a sync job's target datastore, inside the namespace it writes to."""
     return any(

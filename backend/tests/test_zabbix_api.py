@@ -259,7 +259,7 @@ def test_template_reads_only_fields_the_api_provides():
             for key in re.findall(r"@\.(\w+)", path):
                 assert key in fields[collection], (collection, key)
             checked += 1
-    assert checked == 9
+    assert checked == 12
 
     # Dependent items on the 3-2-1 master item read top-level fields.
     gap_fields = set(schemas.ZabbixBackupGapsOut.model_fields)

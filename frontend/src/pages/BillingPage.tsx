@@ -54,6 +54,22 @@ export function BillingPage() {
         </span>
       ),
     },
+    {
+      key: "changeRate",
+      header: t("billing.changePerDay"),
+      render: (row) =>
+        row.change_added_bytes_per_day_30d === null ? (
+          <span className="mutedText">—</span>
+        ) : (
+          <span title={t("billing.changePerDayHint")}>
+            {formatBytes(row.change_added_bytes_per_day_30d)}
+            <span className="mutedText" style={{ display: "block" }}>
+              {t("billing.changedPerDay", { size: formatBytes(row.change_changed_bytes_per_day_30d) })}
+            </span>
+          </span>
+        ),
+      sortValue: (row) => row.change_added_bytes_per_day_30d ?? -1,
+    },
     { key: "plan", header: t("billing.pricingPlan"), render: (row) => pricingPlanLabel(row) },
     {
       key: "cost",
