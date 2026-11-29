@@ -23,6 +23,7 @@ from resurgam_api.auth.dependency import require_role
 from resurgam_api.config import Settings, get_settings
 from resurgam_api.db import get_db
 from resurgam_api.errors import ResurgamApiError
+from resurgam_api.inventory.change_rate import datastore_change_24h
 from resurgam_api.inventory.usage import NOT_APPLICABLE_FORECAST, compute_capacity_forecast, load_daily_peaks
 from resurgam_api.lab_setup.pairing import read_ca_certificate
 from resurgam_api.models.datastore import Datastore
@@ -182,6 +183,7 @@ def zabbix_datastore_usage(
     """
     values: list[ZabbixDatastoreUsageValue] = []
     now = datetime.now(UTC)
+    change = datastore_change_24h(db, now)
     for datastore in db.query(Datastore).all():
         latest = (
             db.query(UsageMeasurement)
@@ -210,6 +212,7 @@ def zabbix_datastore_usage(
                 days_until_full=forecast.days_until_full if forecast.days_until_full is not None else -1.0,
                 backend_type=datastore.backend_type or "filesystem",
                 s3_data_bytes=latest.s3_data_bytes,
+                **change.get(datastore.id, {}),
             )
         )
     return ZabbixDatastoreUsageOut(datastores=values)

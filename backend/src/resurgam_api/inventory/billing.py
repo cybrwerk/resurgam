@@ -1,10 +1,13 @@
 import uuid
+from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from resurgam_api.auth.scope import effective_group_customer_id
+from resurgam_api.inventory.change_rate import compute_change_rates
+from resurgam_api.inventory.offsite import copy_group_ids
 from resurgam_api.models.billing import PricingPlan
 from resurgam_api.models.datastore import Datastore, DatastoreCustomerAssignment, DatastoreRole
 from resurgam_api.models.inventory import BackupGroup, BackupSnapshot, BackupType
@@ -121,6 +124,15 @@ def compute_customer_billing(db: Session, customer: Customer) -> CustomerBilling
         if group.datastore_id in s3_datastores:
             estimated_s3_bytes += group_bytes
 
+    # ADR 0034: change rate, for sizing only -- not billed. Copies carry the
+    # original backup's figures and are left out.
+    current = [g for g in matching if g.removed_from_pbs_at is None]
+    copies = copy_group_ids(db, current)
+    rates = compute_change_rates(db, current, datetime.now(UTC), days=30, copies=copies)
+    with_figures = [r for r in rates.values() if not r.is_copy and r.first_figures_at is not None]
+    changed_per_day = sum(r.changed_bytes_per_day_30d or 0 for r in with_figures) if with_figures else None
+    added_per_day = sum(r.added_bytes_per_day_30d or 0 for r in with_figures) if with_figures else None
+
     plan = db.query(PricingPlan).filter_by(customer_id=customer.id).one_or_none()
     plan_source: str | None = "customer" if plan is not None else None
     if plan is None:
@@ -154,6 +166,8 @@ def compute_customer_billing(db: Session, customer: Customer) -> CustomerBilling
         host_count=unit_counts[BackupType.HOST.value],
         estimated_physical_bytes=estimated_physical_bytes,
         estimated_s3_bytes=estimated_s3_bytes,
+        change_changed_bytes_per_day_30d=changed_per_day,
+        change_added_bytes_per_day_30d=added_per_day,
         physical_bytes_estimate_complete=estimate_complete,
         pricing_plan_id=plan.id if plan is not None else None,
         pricing_plan_source=plan_source,

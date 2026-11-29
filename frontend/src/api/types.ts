@@ -1474,6 +1474,9 @@ export interface CustomerBillingOut {
   host_count: number;
   estimated_physical_bytes: number;
   estimated_s3_bytes: number;
+  /** ADR 0034, for sizing only: 30-day average change per day (null = no figures yet). */
+  change_changed_bytes_per_day_30d: number | null;
+  change_added_bytes_per_day_30d: number | null;
   physical_bytes_estimate_complete: boolean;
   pricing_plan_id: string | null;
   pricing_plan_source: PricingPlanSource | null;
@@ -2613,4 +2616,71 @@ export interface ZabbixSetupOut {
   datastores: number;
   datastores_with_usage: number;
   job_types: number;
+}
+
+// ADR 0034: change rate per workload, from PBS's per-backup upload statistics.
+export interface ChangeRateDayOut {
+  day: string;
+  changed_bytes: number;
+  added_bytes: number;
+  snapshots: number;
+  snapshots_with_figures: number;
+  not_counted: number;
+}
+
+export type ChangeRateNotCountedReason = "full_upload" | "oldest_known";
+
+export interface ChangeRateSnapshotOut {
+  snapshot_time: string;
+  has_figures: boolean;
+  changed_bytes: number | null;
+  added_bytes: number | null;
+  not_counted_reason: ChangeRateNotCountedReason | null;
+  covers_hours: number | null;
+}
+
+export interface ChangeRateSummaryOut {
+  changed_bytes_total: number;
+  added_bytes_total: number;
+  changed_bytes_per_day_7d: number | null;
+  added_bytes_per_day_7d: number | null;
+  changed_bytes_per_day_30d: number | null;
+  added_bytes_per_day_30d: number | null;
+  added_bytes_24h: number;
+  snapshots_in_window: number;
+  snapshots_with_figures: number;
+  first_figures_at: string | null;
+  backup_interval_hours: number | null;
+}
+
+export interface GroupChangeRateOut {
+  backup_group_id: string;
+  workload_label: string;
+  datastore_id: string;
+  is_copy: boolean;
+  days: number;
+  summary: ChangeRateSummaryOut;
+  daily: ChangeRateDayOut[];
+  snapshots: ChangeRateSnapshotOut[];
+}
+
+export interface WorkloadChangeOut {
+  backup_group_id: string;
+  workload_label: string;
+  is_copy: boolean;
+  summary: ChangeRateSummaryOut;
+}
+
+export interface DatastoreChangeRateOut {
+  datastore_id: string;
+  days: number;
+  changed_bytes_per_day_7d: number;
+  added_bytes_per_day_7d: number;
+  changed_bytes_per_day_30d: number;
+  added_bytes_per_day_30d: number;
+  added_bytes_24h: number;
+  workloads: number;
+  workloads_with_figures: number;
+  snapshots_pending: number;
+  top: WorkloadChangeOut[];
 }

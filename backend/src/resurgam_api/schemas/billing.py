@@ -19,6 +19,18 @@ class CustomerBillingOut(BaseModel):
         description="The part of estimated_physical_bytes that lies in S3-backed datastores (ADR 0033). It is "
         "charged at price_per_s3_gb_month, or not at all when that is null; the rest at price_per_gb_month."
     )
+    change_changed_bytes_per_day_30d: int | None = Field(
+        default=None,
+        description="Change rate, for sizing (not billed, ADR 0034): what changed per day in this customer's guests, "
+        "averaged over the last 30 days, uncompressed, in bytes. Sync-job copies left out. Null until RESURGAM has "
+        "read upload statistics for any of the customer's backups.",
+    )
+    change_added_bytes_per_day_30d: int | None = Field(
+        default=None,
+        description="Change rate, for sizing (not billed): new data per day the customer's backups added to PBS "
+        "after compression and deduplication, averaged over the last 30 days, in bytes. Null like "
+        "change_changed_bytes_per_day_30d.",
+    )
     physical_bytes_estimate_complete: bool = Field(
         description="False if any backup group's size could not be determined (e.g. no snapshots yet, or an S3-backed datastore on which no garbage collection has run yet -- its bucket size comes from the last GC, ADR 0033), meaning estimated_physical_bytes is a partial figure."
     )

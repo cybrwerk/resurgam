@@ -61,6 +61,8 @@ function setup(customers: CustomerOut[]) {
     host_count: 0,
     estimated_physical_bytes: 0,
     estimated_s3_bytes: 0,
+    change_changed_bytes_per_day_30d: null,
+    change_added_bytes_per_day_30d: null,
     physical_bytes_estimate_complete: true,
     pricing_plan_id: null,
     pricing_plan_source: null,

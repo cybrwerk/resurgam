@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     secrets_local_encryption_key: str = ""
 
     connectivity_timeout_seconds: float = 5.0
+    # ADR 0034: snapshot manifests read per datastore and Collector pass, for
+    # the change rate (new snapshots first, then the backfill of older ones).
+    change_rate_manifest_reads_per_pass: int = 200
 
     # Recovery Lab (ADR 0019, Phase B): the URL a probe appliance VM (on
     # a customer's own PVE cluster, reachable only via its uplink NIC --

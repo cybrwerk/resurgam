@@ -256,3 +256,15 @@ def artifacts(tmp_path, test_settings):
     )
     test_settings.lab_artifacts_dir = str(directory)
     return {e["name"]: e for e in entries}
+
+
+@pytest.fixture(autouse=True)
+def _no_real_manifest_reads(monkeypatch):
+    """The Collector reads snapshot manifests for the change rate (ADR 0034).
+    Tests that sync an inventory against a mocked snapshot listing must not
+    send those reads to a real host: they answer "try again later" unless a
+    test replaces this stub itself."""
+    from resurgam_api.collector import sync as collector_sync
+    from resurgam_api.connectivity.models import SnapshotUploadStats
+
+    monkeypatch.setattr(collector_sync, "get_snapshot_upload_stats", lambda *a, **k: SnapshotUploadStats(state=None))

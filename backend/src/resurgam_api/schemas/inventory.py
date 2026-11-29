@@ -101,11 +101,16 @@ class FileIndexDefaultExcludePatternsOut(BaseModel):
 class BackupSnapshotOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID
-    backup_group_id: UUID
-    snapshot_time: datetime
-    verify_status: str
-    size_bytes: int | None
+    id: UUID = Field(description="RESURGAM's id for this backup (snapshot).")
+    backup_group_id: UUID = Field(description="The backup group (workload) the backup belongs to.")
+    snapshot_time: datetime = Field(description="When the backup was made (PBS's backup-time).")
+    verify_status: str = Field(
+        description="Result of PBS's last verification of this backup: 'ok', 'failed', 'none' (never verified) or 'unknown' (a state RESURGAM doesn't recognize)."
+    )
+    size_bytes: int | None = Field(
+        description="Logical size of the backup as PBS reports it (whole disks, before deduplication); null if PBS "
+        "reports none."
+    )
     crypt_mode: str | None = Field(
         default=None,
         description="Client-side encryption of this backup's data as PBS reports it: 'none', 'encrypt', "
@@ -117,7 +122,29 @@ class BackupSnapshotOut(BaseModel):
         description="Fingerprint of the encryption key this backup was made with (e.g. 'ad:a6:9b:...'), "
         "null for an unencrypted backup. Reading the backup needs exactly this key.",
     )
-    last_synced_at: datetime
+    upload_stats_state: str | None = Field(
+        default=None,
+        description="Whether PBS's upload statistics for this backup were read (ADR 0034): null = not read yet "
+        "(the Collector reads them over the next passes), 'ok', 'absent' (the manifest has none, e.g. written by "
+        "an old PBS) or 'unavailable' (PBS could not return the manifest).",
+    )
+    upload_chunk_count: int | None = Field(
+        default=None, description="Chunks this backup uploaded to PBS, including duplicates. Null without figures."
+    )
+    upload_bytes: int | None = Field(
+        default=None,
+        description="Uncompressed bytes this backup uploaded: what changed in the guest since the previous "
+        "backup (or the whole used disk for a full upload). Null without figures.",
+    )
+    upload_compressed_bytes: int | None = Field(
+        default=None, description="The same uploaded chunks after compression, in bytes. Null without figures."
+    )
+    upload_duplicate_chunks: int | None = Field(
+        default=None,
+        description="Uploaded chunks the datastore already had (from another guest or an older backup); they "
+        "take no new space. Null without figures.",
+    )
+    last_synced_at: datetime = Field(description="When the Collector last saw this backup on PBS.")
 
 
 class TaskRunOut(BaseModel):

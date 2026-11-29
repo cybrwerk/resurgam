@@ -15,7 +15,7 @@ const { billingApi } = await import("../api/resources");
 function row(overrides: Partial<CustomerBillingOut> = {}): CustomerBillingOut {
   return {
     customer_id: "cust-1", customer_name: "Acme AG", customer_match_code: "ACM",
-    vm_count: 3, ct_count: 1, host_count: 0, estimated_physical_bytes: 1024, estimated_s3_bytes: 0,
+    vm_count: 3, ct_count: 1, host_count: 0, estimated_physical_bytes: 1024, estimated_s3_bytes: 0, change_changed_bytes_per_day_30d: null, change_added_bytes_per_day_30d: null,
     physical_bytes_estimate_complete: true, pricing_plan_id: null, pricing_plan_source: null,
     price_per_vm_month: null, price_per_ct_month: null, price_per_host_month: null,
     price_per_gb_month: null, price_per_s3_gb_month: null, currency: null, estimated_monthly_cost: null,
@@ -52,5 +52,15 @@ describe("BillingPage", () => {
     await user.click(screen.getByRole("button", { name: "Export CSV" }));
 
     await waitFor(() => expect(billingApi.exportCsv).toHaveBeenCalled());
+  });
+
+  it("shows the change per day for sizing", async () => {
+    vi.mocked(billingApi.list).mockResolvedValue([
+      row({ change_added_bytes_per_day_30d: 2 * 1024 ** 3, change_changed_bytes_per_day_30d: 5 * 1024 ** 3 }),
+    ]);
+    renderWithProviders(<BillingPage />);
+
+    await waitFor(() => expect(screen.getByText("2.0 GB")).toBeInTheDocument());
+    expect(screen.getByText("5.0 GB changed in the guests")).toBeInTheDocument();
   });
 });

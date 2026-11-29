@@ -78,6 +78,21 @@ class ZabbixDatastoreUsageValue(BaseModel):
         description="S3 datastores only: chunk data in the bucket as found by the last garbage collection; null for "
         "filesystem datastores and before the first GC.",
     )
+    change_added_bytes_24h: int | None = Field(
+        default=None,
+        description="New data the backups of the last 24 hours added to the datastore, after compression and "
+        "deduplication (ADR 0034; sync-job copies left out). Null until RESURGAM has read any upload statistics "
+        "on this datastore.",
+    )
+    change_top_workload_added_bytes_24h: int | None = Field(
+        default=None,
+        description="Added data of the single workload that added the most in the last 24 hours. Null like "
+        "change_added_bytes_24h, or when no backup ran in that time.",
+    )
+    change_top_workload: str | None = Field(
+        default=None,
+        description="That workload's readable name, e.g. 'web01 (101)'. Null when no backup ran in the last 24 h.",
+    )
 
 
 class ZabbixDatastoreUsageOut(BaseModel):

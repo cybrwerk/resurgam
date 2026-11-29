@@ -181,6 +181,21 @@ class S3EndpointListResult:
 
 
 @dataclass(frozen=True)
+class SnapshotUploadStats:
+    """`unprotected.chunk_upload_stats` of a snapshot manifest (ADR 0034):
+    what the backup uploaded -- `size`/`compressed_size` include
+    `duplicates` (uploaded chunks the datastore already had). `state` is
+    "ok", "absent" (manifest without stats) or "unavailable" (PBS answered
+    400/404); None means "try again later" (network or other error)."""
+
+    state: str | None
+    chunk_count: int | None = None
+    size: int | None = None
+    compressed_size: int | None = None
+    duplicates: int | None = None
+
+
+@dataclass(frozen=True)
 class S3Statistics:
     """`s3-statistics` of `GET /admin/datastore/{store}/status` for an S3
     datastore (confirmed live, PBS 4.2). Counters since the datastore's last
