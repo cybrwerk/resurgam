@@ -17,8 +17,9 @@ confirms or accepts; it never acts on its own.
 ## Decision
 
 1. **Signals per backup.** Checked for every backup with figures in the last 14 days (the alarm
-   window). The baseline is the backups with figures in the 14 days before that backup. At least 4
-   of them are needed; with fewer there is no verdict.
+   window). The baseline is the backups with figures in the 14 days before that backup, at least 4 of
+   them. With fewer (weekly backups, say) it is the last 4 backups within 60 days; with fewer than that
+   there is no verdict.
    - **Volume:** the backup's changed data per day (changed bytes over the time its upload covers,
      ADR 0034 §3) is at least `factor` × the median of the baseline's, and its changed data is at
      least `min_changed_bytes`. Defaults 5× and 1 GiB, both platform settings. A baseline median of 0

@@ -27,6 +27,9 @@ DEFAULT_MIN_CHANGED_BYTES = 1024**3
 ALARM_WINDOW = timedelta(days=14)
 BASELINE_WINDOW = timedelta(days=14)
 MIN_BASELINE_BACKUPS = 4
+# Fewer than MIN_BASELINE_BACKUPS in BASELINE_WINDOW (weekly backups, say):
+# the baseline is the last MIN_BASELINE_BACKUPS backups, at most this far back.
+BASELINE_MAX_WINDOW = timedelta(days=60)
 # Uploaded data compressing to at least this share of its size is close to
 # random (encrypted); the baseline's median must be at most the second figure.
 INCOMPRESSIBLE_RATIO = 0.9
@@ -110,9 +113,12 @@ def check_backups(changes: list[SnapshotChange], now: datetime, limits: Threshol
     for change in usable:
         if now - change.snapshot_time > ALARM_WINDOW or (change.changed_bytes or 0) < limits.min_changed_bytes:
             continue
-        baseline = [
-            c for c in usable if change.snapshot_time - BASELINE_WINDOW <= c.snapshot_time < change.snapshot_time
+        earlier = [
+            c for c in usable if change.snapshot_time - BASELINE_MAX_WINDOW <= c.snapshot_time < change.snapshot_time
         ]
+        baseline = [c for c in earlier if c.snapshot_time >= change.snapshot_time - BASELINE_WINDOW]
+        if len(baseline) < MIN_BASELINE_BACKUPS:
+            baseline = earlier[-MIN_BASELINE_BACKUPS:]
         rates = [r for r in (_per_day(c) for c in baseline) if r is not None]
         ratios = [r for r in (_ratio(c) for c in baseline) if r is not None]
         rate = _per_day(change)
@@ -154,7 +160,7 @@ def compute_anomalies(db: Session, groups: list[BackupGroup], now: datetime) -> 
         return {}
     copies = copy_group_ids(db, current)
     current = [g for g in current if g.id not in copies]
-    days = (ALARM_WINDOW + BASELINE_WINDOW).days + 1
+    days = (ALARM_WINDOW + BASELINE_MAX_WINDOW).days + 1
     rates = compute_change_rates(db, current, now, days=days)
     limits = thresholds(db)
     acceptances: dict[tuple[uuid.UUID, datetime], ChangeAnomalyAcceptance] = {}

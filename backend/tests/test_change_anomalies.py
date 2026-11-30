@@ -79,6 +79,17 @@ def test_rate_is_per_covered_day_and_uncounted_backups_are_skipped():
     assert check_backups(_history() + [_change(0, 40 * GiB, 0.97, reason="full_upload")], NOW, LIMITS) == []
 
 
+def test_weekly_backups_use_the_last_four():
+    weekly = [_change(7 * w, 7 * GiB, covers_hours=7 * 24) for w in range(6, 0, -1)]
+    # Only 2 backups in the 14 days before, but the last 4 within 60 days count.
+    found = check_backups(weekly + [_change(0, 40 * GiB, 0.97, covers_hours=7 * 24)], NOW, LIMITS)
+    assert [b.severity for b in found] == ["critical"]
+    assert found[0].baseline_bytes_per_day == GiB
+    # Fewer than 4 within 60 days: no verdict.
+    sparse = [_change(d, 7 * GiB, covers_hours=7 * 24) for d in (70, 50, 30, 10)]
+    assert check_backups(sparse + [_change(0, 40 * GiB, 0.97, covers_hours=7 * 24)], NOW, LIMITS) == []
+
+
 def test_a_guest_that_never_changes():
     still = _history(changed=0)
     found = check_backups(still + [_change(0, 2 * GiB)], NOW, LIMITS)

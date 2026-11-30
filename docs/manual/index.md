@@ -472,7 +472,9 @@ the data no longer compresses (encrypted data is close to random). *Reporting â†
 lists every workload whose backups in the last 14 days look like that (design: ADR 0035). It builds on
 *Change rate per workload* above.
 
-Each backup is compared with the backups of the 14 days before it (at least 4 of them):
+Each backup is compared with the backups of the 14 days before it, at least 4 of them. With fewer
+(weekly backups, say) the last 4 backups within 60 days are used; a weekly workload is checked from
+its 5th backup on:
 
 - **Unusual volume**: its changed data per day is at least 5Ã— the usual (the median of those 14 days)
   and at least 1 GiB.
