@@ -445,6 +445,10 @@ class RemoteGuest:
     guest_type: str  # "qemu" | "lxc"
     name: str | None = None
     status: str | None = None
+    # PVE 9.3+: the guest's permanent identity (`meta: uid=...`), the same
+    # across migrations, restores and backups. `None` on older PVE and for a
+    # guest no 9.3 node has written yet.
+    uid: str | None = None
 
 
 @dataclass(frozen=True)

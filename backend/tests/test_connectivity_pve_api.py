@@ -23,6 +23,8 @@ from resurgam_api.connectivity.pve_api import (
     delete_sdn_vnet,
     delete_vzdump_job,
     destroy_vm,
+    extract_backup_config,
+    get_node_version,
     get_own_permissions,
     get_pool_members,
     get_sdn_zone,
@@ -35,6 +37,7 @@ from resurgam_api.connectivity.pve_api import (
     next_free_vmid,
     probe_pve,
     set_vzdump_job_enabled,
+    start_ct_restore,
     start_vm_restore,
     stop_vm,
     update_vzdump_job,
@@ -860,3 +863,111 @@ def test_clone_vm_raises_on_failure(monkeypatch):
         assert False, "expected PveWriteError"
     except PveWriteError:
         pass
+
+
+def test_start_vm_restore_sends_allow_identity_mismatch_only_when_asked(monkeypatch):
+    sent = []
+
+    def fake_post(url, headers=None, data=None, timeout=None, verify=None):
+        sent.append(data)
+        return _FakeResponse({"data": "UPID:pve:00001234:...:qmrestore:106:root@pam:"})
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    args = ("pve.example", 8006, _TRUST, "user@realm!token=secret", 5.0)
+    common = {"node": "pve1", "vmid": 106, "archive": "pbs-main:backup/vm/7/x", "storage": "local", "unique": False}
+
+    start_vm_restore(*args, **common, force=True, allow_identity_mismatch=True)
+    start_vm_restore(*args, **common, force=True)
+
+    assert sent[0]["allow-identity-mismatch"] == 1
+    assert "allow-identity-mismatch" not in sent[1]
+
+
+def test_start_ct_restore_sends_allow_identity_mismatch_when_asked(monkeypatch):
+    sent = []
+
+    def fake_post(url, headers=None, data=None, timeout=None, verify=None):
+        sent.append(data)
+        return _FakeResponse({"data": "UPID:pve:00001234:...:vzrestore:108:root@pam:"})
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    start_ct_restore(
+        "pve.example",
+        8006,
+        _TRUST,
+        "user@realm!token=secret",
+        5.0,
+        node="pve1",
+        vmid=108,
+        archive="pbs-main:backup/ct/7/x",
+        storage="local",
+        unique=False,
+        force=True,
+        allow_identity_mismatch=True,
+    )
+
+    assert sent[0]["allow-identity-mismatch"] == 1
+
+
+def test_list_guests_reads_the_pve_93_uid(monkeypatch):
+    monkeypatch.setattr(
+        httpx,
+        "get",
+        lambda *a, **kw: _FakeResponse(
+            {
+                "data": [
+                    {"vmid": 100, "node": "pve1", "type": "qemu", "uid": "u1exampleguestid0001"},
+                    {"vmid": 101, "node": "pve1", "type": "lxc"},
+                ]
+            }
+        ),
+    )
+
+    guests = list_guests("pve.example", 8006, _TRUST, "user@realm!token=secret").guests
+
+    assert [g.uid for g in guests] == ["u1exampleguestid0001", None]
+
+
+def test_get_node_version_and_extract_backup_config(monkeypatch):
+    seen = []
+
+    def fake_get(url, headers=None, params=None, timeout=None, verify=None):
+        seen.append((url, params))
+        if url.endswith("/version"):
+            return _FakeResponse({"data": {"version": "9.3.1", "release": "9.3"}})
+        return _FakeResponse({"data": "name: web\nmeta: uid=abc\n"})
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    args = ("pve.example", 8006, _TRUST, "user@realm!token=secret", 5.0)
+
+    assert get_node_version(*args, node="pve1") == ("9.3.1", None)
+    assert extract_backup_config(*args, node="pve1", volume="pbs-main:backup/vm/7/x") == (
+        "name: web\nmeta: uid=abc\n",
+        None,
+    )
+    assert seen[1][0].endswith("/nodes/pve1/vzdump/extractconfig")
+    assert seen[1][1] == {"volume": "pbs-main:backup/vm/7/x"}
+
+
+def test_extract_backup_config_reports_errors(monkeypatch):
+    monkeypatch.setattr(httpx, "get", lambda *a, **kw: _FakeResponse({"message": "permission denied"}, status_code=403))
+
+    text, error = extract_backup_config("pve.example", 8006, _TRUST, "t", 5.0, node="pve1", volume="v")
+
+    assert text is None
+    assert error
+
+
+def test_check_vmid_free_understands_the_pve_93_wording(monkeypatch):
+    # The real PVE 9.3.1 answer for a taken VMID (2026-12-01).
+    payload = {
+        "message": "Parameter verification failed.\n",
+        "data": None,
+        "errors": {"vmid": "guest ID 200 is already in use"},
+    }
+    monkeypatch.setattr(httpx, "get", lambda *a, **kw: _FakeResponse(payload, status_code=400))
+
+    result = check_vmid_free("pve.example", 8006, _TRUST, "user@realm!token=secret", 200)
+
+    assert result.reachable is True
+    assert result.free is False

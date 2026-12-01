@@ -773,6 +773,8 @@
     "vmidIntent": "VMID",
     "vmidIntentNew": "Neue VMID",
     "vmidIntentExisting": "In bestehende VMID wiederherstellen",
+    "allowIdentityMismatch": "Anderen Gast überschreiben",
+    "allowIdentityMismatchHint": "Seit PVE 9.3 verweigert PVE, ein Backup über einen Gast wiederherzustellen, von dem es nicht stammt. Ankreuzen, um einen solchen Gast trotzdem zu überschreiben; er behält seine eigene Identität. Nicht nötig, um einen Gast auf sein eigenes Backup zurückzusetzen.",
     "targetVmid": "Ziel-VMID",
     "vmidFree": "Frei",
     "vmidTaken": "Bereits belegt",

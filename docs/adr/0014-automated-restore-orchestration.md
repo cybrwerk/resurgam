@@ -39,3 +39,40 @@ Two real product bugs found and fixed mid-build, both only discoverable by actua
 - `restore/execution.py` stays fully unit-testable (no PVE I/O) even with the `current_net0`-aware finalize logic — the API layer (`api/v1/restore_execution.py`) does the one extra `get_vm_config` read and passes the result in, keeping the pure-function boundary intact.
 - CT restore-execution (the `hostname`/inline-`net0` params, `CT_RESTORE_SUPPORTS_INLINE_NET0`) remains documented-but-unverified — flagged explicitly in `docs/milestone-1-pbs-pve-api-assumptions.md` as a follow-up live-verification item, not assumed safe by extension from the VM path.
 - The `SDN.Use`/`VM.Config.Options` grants are specific to this test cluster's actual network topology (SDN zones) and guest configs; a different cluster's backups may reveal other privilege requirements the same way — expected, not a design flaw, given the "grant what a live error reveals" discipline this project has used consistently since ADR 0011.
+
+## Addendum 2026-12-01: guest identity on PVE 9.3
+
+PVE 9.3 gives every guest a permanent `uid` (`meta: ...,uid=...`, also in `/cluster/resources`), and a
+backup carries the uid of the guest it was made from. A restore over an existing guest is refused when
+both have a uid and they differ ("backup belongs to another guest"), unless the restore sets the new
+`allow-identity-mismatch` option; `force` alone is no longer enough. The overwritten guest then keeps
+its own uid. A backup or guest without a uid (made or last written before 9.3) is never compared. This is
+PVE's own rule (`PVE::GuestIdentity::prepare_restore`, read on a 9.3.1 node), and it applies to VM and
+container restores alike.
+
+RESURGAM's "existing VMID" restore can target any guest, so on 9.3 it needs an explicit opt-in:
+
+- **Check `guest_identity`** (`restore/identity.py`), only for a full restore over an existing VMID. It
+  compares the target's uid from `/cluster/resources` with the backup's, which PVE reads from the backup
+  (`GET /nodes/{node}/vzdump/extractconfig`, so an encrypted PBS storage uses PVE's own key). The backup
+  is only read when the target has a uid. Results: `fail` for another guest without opt-in, `warn` with
+  opt-in, `unknown` if the backup's config cannot be read (the plan is not blocked; PVE decides), `pass`
+  for the same guest or no uid on either side.
+- **Opt-in `allow_identity_mismatch`** on the plan (migration 0079), only with `vmid_intent=existing` and
+  `method=full` (422 otherwise). The generated CLI command gets `--allow-identity-mismatch 1`. On execute,
+  RESURGAM sends the option only when the target node runs 9.3 or later (`GET /nodes/{node}/version`):
+  older nodes reject unknown parameters and have no identities to compare. Both the plan creation and the
+  execution start record it in the audit log.
+- `extractconfig` needs `Datastore.Allocate` on the backup storage, or `VM.Backup` plus
+  `Datastore.AllocateSpace`; RESURGAM's token already holds the latter (ADR 0011).
+
+PVE 9.3 also rewords the `/cluster/nextid?vmid=N` answer for a taken VMID ("guest ID N is already in use"
+instead of "VM N already exists"); `check_vmid_free` accepts both.
+
+Live-verified on PVE 9.3.1 (2026-12-01) with a throwaway VM (its own uid) and a backup of another VM (another
+uid): `qmrestore --force 1` without the option was refused by PVE and left the throwaway VM unchanged.
+Through the API, a plan without opt-in failed the `guest_identity` check; a plan restoring a VM's own
+backup over it passed; a plan with opt-in was created with a warning, and its execution completed. PVE's
+task log read "guest identity: ignoring backup uid …, VM … keeps uid …", and the throwaway VM had the
+backup's disk and its own uid. The audit log recorded the opt-in on both events. The VM was removed
+afterwards.

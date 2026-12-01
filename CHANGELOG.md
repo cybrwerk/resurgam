@@ -52,6 +52,22 @@ the signed update bundle, where the appliance's Updates page shows it before you
   helper started from the backup's read-only copy instead of its own disk: setup never ran and the
   mount timed out. The backup's disks are now attached only after the helper has booted. Update the
   lab agent on the lab node.
+- **Restore over a different guest on PVE 9.3** (ADR 0014 addendum): since PVE 9.3 every guest has a
+  permanent identity, and PVE refuses to restore a backup over a guest it was not made from.
+  - The restore checks now compare the backup with the guest at the target VMID ("Guest identity")
+    and stop the plan before PVE would refuse it.
+  - New option "Overwrite a different guest" when restoring into an existing VMID. It is sent to
+    PVE (`allow-identity-mismatch`) only on nodes with 9.3 or later; the guest keeps its own identity.
+    Recorded in the audit log.
+  - Rolling a guest back to its own backup, and backups or guests from before 9.3, need nothing.
+  - API: `allow_identity_mismatch` on `POST /restore-plans`. Migration 0079.
+- **Fixed on PVE 9.3: a taken VMID was reported as an error.** PVE 9.3 words "VMID already taken"
+  differently, and RESURGAM read it as a connection error:
+  - The restore check said "could not verify" instead of "already in use".
+  - The Restore Center's free/taken badge showed an error.
+  - A lab template build with a taken VMID failed with a PVE error instead of "VMID taken".
+  - A Recovery Lab run of an application group with several members failed whenever one of the next
+    VMIDs was taken, instead of skipping it.
 
 ## 0.3.2
 

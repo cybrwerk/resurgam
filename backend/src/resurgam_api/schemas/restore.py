@@ -24,6 +24,17 @@ class RestorePlanCreateRequest(BaseModel):
     network_bridge: str | None = None
     start_after_restore: bool = False
     network_danger_acknowledged: bool = False
+    allow_identity_mismatch: bool = Field(
+        default=False,
+        description=(
+            "Only with `vmid_intent=existing` and `method=full`. Overwrite the guest at `target_vmid` even though "
+            "the backup belongs to another guest. Since PVE 9.3 every guest has a permanent `uid` that its backups "
+            "carry, and PVE refuses a restore over a guest with a different `uid` unless this is set (the check "
+            "`guest_identity` fails). The overwritten guest keeps its own `uid`. Not needed to restore a guest's "
+            "own backup, nor for backups or guests from before PVE 9.3. Sent to PVE only on nodes running 9.3 or "
+            "later; recorded in the audit log."
+        ),
+    )
     method: RestorePlanMethod = Field(
         default=RestorePlanMethod.FULL,
         description=(
@@ -39,6 +50,17 @@ class RestorePlanCreateRequest(BaseModel):
     def _bridge_required_for_custom_mode(self) -> "RestorePlanCreateRequest":
         if self.network_mode == RestorePlanNetworkMode.CUSTOM and not self.network_bridge:
             raise ValueError("network_bridge is required when network_mode is 'custom'")
+        return self
+
+    @model_validator(mode="after")
+    def _identity_mismatch_only_when_overwriting(self) -> "RestorePlanCreateRequest":
+        if self.allow_identity_mismatch and (
+            self.vmid_intent != RestorePlanVmidIntent.EXISTING or self.method != RestorePlanMethod.FULL
+        ):
+            raise ValueError(
+                "allow_identity_mismatch applies only to a full restore over an existing VMID "
+                "(vmid_intent=existing, method=full)"
+            )
         return self
 
 
@@ -65,6 +87,10 @@ class RestorePlanOut(BaseModel):
     network_bridge: str | None
     start_after_restore: bool
     network_danger_acknowledged: bool
+    allow_identity_mismatch: bool = Field(
+        description="The plan overwrites the guest at `target_vmid` even if the backup belongs to another guest "
+        "(PVE 9.3 `allow-identity-mismatch`, see the create request)."
+    )
     checks_result: list[RestorePlanCheckEntry]
     checks_performed_at: datetime
     generated_command: str

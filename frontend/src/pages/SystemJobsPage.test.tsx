@@ -39,7 +39,7 @@ function restorePlan(overrides: Partial<RestorePlanOut> = {}): RestorePlanOut {
     id: "plan-1", backup_snapshot_id: "snap-1", backup_group_id: "group-1", customer_id: "cust-1",
     pve_cluster_id: "pve-1", target_node: "pve1", target_storage: "local-lvm", vmid_intent: "new", target_vmid: 200,
     temp_name: "restore-200", network_mode: "none", network_bridge: null, start_after_restore: false,
-    network_danger_acknowledged: false, checks_result: [{ check: "vmid", status: "pass", message: "VMID 200 is free." }],
+    network_danger_acknowledged: false, allow_identity_mismatch: false, checks_result: [{ check: "vmid", status: "pass", message: "VMID 200 is free." }],
     checks_performed_at: "2026-01-01T00:00:00Z", generated_command: "qmrestore ... 200 --storage local-lvm",
     created_by_user_id: "user-1", created_at: "2026-01-01T00:00:00Z",
     execution_status: null, upid: null, executed_at: null, execution_started_by_user_id: null,

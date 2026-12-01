@@ -236,3 +236,22 @@ def test_ct_restore_existing_vmid_uses_force_flag():
     assert "bridge=vmbr5" in lines[1]
     assert "--hostname restore-1121-abc123" in lines[0]
     assert "# To start it: pct start 1121" in command
+
+
+def test_existing_vmid_with_identity_opt_in_adds_the_pve_93_flag():
+    command = generate_restore_command(
+        backup_type="ct",
+        backup_id="108",
+        snapshot_time=_snapshot_time(),
+        pbs_storage_id="pbs-main",
+        target_vmid=120,
+        target_storage="local-lvm",
+        vmid_intent_is_new=False,
+        network_mode=RestorePlanNetworkMode.NONE,
+        network_bridge=None,
+        start_after_restore=False,
+        temp_name="restore-108-abc123",
+        allow_identity_mismatch=True,
+    )
+
+    assert "--force 1 --allow-identity-mismatch 1" in command.splitlines()[0]

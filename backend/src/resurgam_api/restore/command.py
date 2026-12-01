@@ -49,6 +49,7 @@ def generate_restore_command(
     network_bridge: str | None,
     start_after_restore: bool,
     temp_name: str,
+    allow_identity_mismatch: bool = False,
 ) -> str:
     """Manifest §11.1: generate a reviewed, human-runnable `qmrestore`
     (VM) / `pct restore` (CT) command. This is the MVP's entire output —
@@ -78,6 +79,9 @@ def generate_restore_command(
     """
     volid = pbs_volid(pbs_storage_id, backup_type, backup_id, snapshot_time)
     unique_flag = "--unique 1" if vmid_intent_is_new else "--force 1"
+    if allow_identity_mismatch:
+        # PVE 9.3+: overwrite a guest the backup does not belong to (restore/identity.py).
+        unique_flag += " --allow-identity-mismatch 1"
     lines: list[str] = []
 
     if backup_type == "vm":

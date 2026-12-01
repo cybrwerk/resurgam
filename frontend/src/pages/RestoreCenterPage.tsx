@@ -76,6 +76,7 @@ export function RestoreCenterPage() {
 
   // Step 5: review & confirm
   const [networkDangerAcknowledged, setNetworkDangerAcknowledged] = useState(false);
+  const [allowIdentityMismatch, setAllowIdentityMismatch] = useState(false);
   const [createdPlan, setCreatedPlan] = useState<RestorePlanOut | null>(null);
   const [copyFeedback, setCopyFeedback] = useState(false);
 
@@ -143,6 +144,7 @@ export function RestoreCenterPage() {
         network_bridge: networkMode === "custom" ? networkBridge : null,
         start_after_restore: instant ? false : startAfterRestore,
         network_danger_acknowledged: networkDangerAcknowledged,
+        allow_identity_mismatch: !instant && vmidIntent === "existing" && allowIdentityMismatch,
         method,
       }),
     onSuccess: (plan) => setCreatedPlan(plan),
@@ -244,6 +246,7 @@ export function RestoreCenterPage() {
     setTempName("");
     setStartAfterRestore(false);
     setNetworkDangerAcknowledged(false);
+    setAllowIdentityMismatch(false);
     setCreatedPlan(null);
     createMutation.reset();
     setRejectReason("");
@@ -433,6 +436,20 @@ export function RestoreCenterPage() {
                     {t("restoreCenter.vmidIntentExisting")}
                   </label>
                 </div>
+                {vmidIntent === "existing" && (
+                  <>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={allowIdentityMismatch}
+                        onChange={(e) => setAllowIdentityMismatch(e.target.checked)}
+                        data-testid="restore-center-allow-identity-mismatch"
+                      />{" "}
+                      {t("restoreCenter.allowIdentityMismatch")}
+                    </label>
+                    <p className="mutedText">{t("restoreCenter.allowIdentityMismatchHint")}</p>
+                  </>
+                )}
               </div>
               )}
 
@@ -564,7 +581,12 @@ export function RestoreCenterPage() {
                 <dt>{t("restoreCenter.storage")}</dt>
                 <dd>{targetStorage}</dd>
                 <dt>{t("restoreCenter.targetVmid")}</dt>
-                <dd>{targetVmid}</dd>
+                <dd>
+                  {targetVmid}
+                  {!instant && vmidIntent === "existing" && allowIdentityMismatch && (
+                    <> · {t("restoreCenter.allowIdentityMismatch")}</>
+                  )}
+                </dd>
                 <dt>{t("restoreCenter.networkMode")}</dt>
                 <dd>{t(`restoreCenter.networkMode${networkMode.charAt(0).toUpperCase()}${networkMode.slice(1)}`)}</dd>
               </dl>

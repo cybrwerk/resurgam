@@ -773,6 +773,8 @@
     "vmidIntent": "VMID",
     "vmidIntentNew": "New VMID",
     "vmidIntentExisting": "Restore into an existing VMID",
+    "allowIdentityMismatch": "Overwrite a different guest",
+    "allowIdentityMismatchHint": "Since PVE 9.3, PVE refuses to restore a backup over a guest it was not made from. Tick this to overwrite such a guest anyway; it keeps its own identity. Not needed to roll a guest back to its own backup.",
     "targetVmid": "Target VMID",
     "vmidFree": "Free",
     "vmidTaken": "Already in use",

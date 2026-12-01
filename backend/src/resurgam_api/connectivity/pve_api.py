@@ -238,6 +238,7 @@ def list_guests(host: str, port: int, trust: TrustConfig, token: str, timeout: f
                 guest_type=entry["type"],
                 name=entry.get("name"),
                 status=entry.get("status"),
+                uid=entry["uid"] if isinstance(entry.get("uid"), str) else None,
             )
             for entry in data
         ]
@@ -511,11 +512,12 @@ def check_vmid_free(
     Confirmed live (2026-09-16): a taken VMID returns HTTP 400 with
     `{"errors": {"vmid": "VM <n> already exists"}}` — a real, expected
     outcome (`free=False`), distinguished here from a genuine connectivity
-    failure rather than surfaced as an error.
+    failure rather than surfaced as an error. PVE 9.3 words it
+    `"guest ID <n> is already in use"` (confirmed live on 9.3.1, 2026-12-01).
     """
     data, error = _get_data(host, port, trust, token, CLUSTER_NEXTID_PATH, timeout, params={"vmid": vmid})
     if error is not None:
-        if error.startswith("HTTP 400") and "already exists" in error:
+        if error.startswith("HTTP 400") and ("already exists" in error or "is already in use" in error):
             return VmidAvailabilityResult(reachable=True, vmid=vmid, free=False)
         return VmidAvailabilityResult(reachable=False, error=error)
 
@@ -625,6 +627,7 @@ def start_vm_restore(
     name: str | None = None,
     live_restore: bool = False,
     net0: str | None = None,
+    allow_identity_mismatch: bool = False,
 ) -> str:
     """`POST /nodes/{node}/qemu` with `archive=<volid>` -- PVE's real REST
     equivalent of `qmrestore`. Returns the UPID. `unique` regenerates
@@ -675,6 +678,8 @@ def start_vm_restore(
         params["name"] = name
     if live_restore:
         params["live-restore"] = 1
+    if allow_identity_mismatch:
+        params["allow-identity-mismatch"] = 1
     if net0 is not None:
         params["net0"] = net0
     data, error = _post_data(host, port, trust, token, _qemu_restore_path(node), timeout, data=params)
@@ -698,6 +703,7 @@ def start_ct_restore(
     force: bool,
     net0: str | None = None,
     hostname: str | None = None,
+    allow_identity_mismatch: bool = False,
 ) -> str:
     """`POST /nodes/{node}/lxc` with `restore=1`, `archive=<volid>` --
     PVE's real REST equivalent of `pct restore`. Returns the UPID. `net0`
@@ -721,6 +727,8 @@ def start_ct_restore(
         params["net0"] = net0
     if hostname is not None:
         params["hostname"] = hostname
+    if allow_identity_mismatch:
+        params["allow-identity-mismatch"] = 1
 
     data, error = _post_data(host, port, trust, token, _lxc_restore_path(node), timeout, data=params)
     if error is not None or not isinstance(data, str):
@@ -834,6 +842,39 @@ def get_ct_config(
     if error is not None or not isinstance(data, dict):
         raise PveWriteError(error or f"unexpected response for get_ct_config: {data!r}")
     return data
+
+
+def get_node_version(
+    host: str, port: int, trust: TrustConfig, token: str, timeout: float, *, node: str
+) -> tuple[str | None, str | None]:
+    """`GET /nodes/{node}/version` -- the node's `pve-manager` release, e.g.
+    `"9.3.1"`. Returns `(version, None)` or `(None, error)`."""
+    data, error = _get_data(host, port, trust, token, f"/api2/json/nodes/{node}/version", timeout)
+    if error is not None:
+        return None, error
+    version = data.get("version") if isinstance(data, dict) else None
+    if not isinstance(version, str):
+        return None, f"unexpected response for the node version: {data!r}"
+    return version, None
+
+
+def extract_backup_config(
+    host: str, port: int, trust: TrustConfig, token: str, timeout: float, *, node: str, volume: str
+) -> tuple[str | None, str | None]:
+    """`GET /nodes/{node}/vzdump/extractconfig?volume=<volid>` -- the guest
+    config stored in a backup (`qemu-server.conf` / `pct.conf`), read by PVE
+    itself, so an encrypted PBS storage uses PVE's own key. Needs
+    `Datastore.Allocate` on the backup storage, or `VM.Backup` on the guest
+    plus `Datastore.AllocateSpace` (PVE's permission text). Returns
+    `(config_text, None)` or `(None, error)`."""
+    data, error = _get_data(
+        host, port, trust, token, f"/api2/json/nodes/{node}/vzdump/extractconfig", timeout, params={"volume": volume}
+    )
+    if error is not None:
+        return None, error
+    if not isinstance(data, str):
+        return None, f"unexpected response for the backup config: {type(data).__name__}"
+    return data, None
 
 
 def set_guest_network_config(
