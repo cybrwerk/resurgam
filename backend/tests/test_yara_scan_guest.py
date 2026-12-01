@@ -7,6 +7,7 @@ import json
 import os
 import stat
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -298,3 +299,42 @@ def test_a_silent_yr_failure_still_says_how_it_ended():
     assert scan_guest.process_failure(done(1, out="oops")) == "oops"
     assert scan_guest.process_failure(done(-4)) == "yr was killed by signal 4 without a message."
     assert scan_guest.process_failure(done(2)) == "yr exited with status 2 without a message."
+
+
+def test_run_watched_kills_a_hung_process_and_keeps_a_healthy_one(tmp_path, monkeypatch):
+    import subprocess
+
+    monkeypatch.setattr(scan_guest, "WORK_DIR", str(tmp_path))
+    done = scan_guest.run_watched(["sh", "-c", "echo out; echo err >&2; exit 3"], 30)
+    assert (done.returncode, done.stdout, done.stderr) == (3, "out\n", "err\n")
+
+    # Reads nothing (rchar stays put): killed as stalled, long before its timeout.
+    started = time.monotonic()
+    stalled = scan_guest.run_watched(["sleep", "30"], 60, stall_seconds=0.3, read_chars=lambda pid: 7)
+    assert stalled == scan_guest.STALLED and time.monotonic() - started < 10
+
+    # Keeps reading but runs out of time: None, as before.
+    reads = iter(range(10**6))
+    assert scan_guest.run_watched(["sleep", "30"], 0.3, stall_seconds=60, read_chars=lambda pid: next(reads)) is None
+    assert isinstance(done, subprocess.CompletedProcess)
+
+
+def test_a_failed_yr_never_leaves_files_clean():
+    import subprocess
+
+    root = "/srv/resurgam/"
+    batch = [root + "a", root + "b", root + "c"]
+    hit = '{"path": "/srv/resurgam/a", "rules": [{"identifier": "R", "namespace": "forge"}]}\n'
+
+    ok = subprocess.CompletedProcess(["yr"], 0, stdout=hit, stderr="")
+    found, failed = scan_guest.batch_outcome(ok, batch, root)
+    assert set(found) == {root + "a"} and failed == set()
+
+    # Killed after one hit and one error line: b and c were never confirmed clean.
+    killed = subprocess.CompletedProcess(
+        ["yr"], -9, stdout=hit, stderr="error: can't open `/srv/resurgam/b`: Permission denied\n"
+    )
+    found, failed = scan_guest.batch_outcome(killed, batch, root)
+    assert set(found) == {root + "a"} and failed == {root + "b", root + "c"}
+
+    assert scan_guest.batch_outcome(scan_guest.STALLED, batch, root) == ({}, set(batch))

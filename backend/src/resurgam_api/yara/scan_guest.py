@@ -340,7 +340,73 @@ def process_failure(done: subprocess.CompletedProcess) -> str:
     return f"yr exited with status {done.returncode} without a message."
 
 
-def _yr_scan(job: dict, rules: str, batch: list[str], timeout: float) -> subprocess.CompletedProcess | None:
+STALL_SECONDS = 300.0
+STALLED = "stalled"
+
+
+def _read_chars(pid: int) -> int | None:
+    """Bytes the process has read so far (`rchar` in /proc/<pid>/io)."""
+    try:
+        with open(f"/proc/{pid}/io", encoding="ascii") as fh:
+            for line in fh:
+                if line.startswith("rchar:"):
+                    return int(line.split()[1])
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def run_watched(
+    command: list[str],
+    timeout: float,
+    *,
+    stall_seconds: float = STALL_SECONDS,
+    poll: float = 5.0,
+    read_chars=_read_chars,
+    monotonic=time.monotonic,
+    sleep=time.sleep,
+):
+    """Runs `command` with stdout/stderr in files. Returns the CompletedProcess,
+    None when `timeout` ran out, or STALLED when the process read nothing for
+    `stall_seconds`. Found live 2026-12-01: `yr scan --threads 2` hung with every
+    thread in a futex wait and no file open, and would have held the scan until
+    its time limit; the same batch ran through on a second try."""
+    out_path = os.path.join(WORK_DIR, "yr.out")
+    err_path = os.path.join(WORK_DIR, "yr.err")
+    with open(out_path, "wb") as out, open(err_path, "wb") as err:
+        process = subprocess.Popen(command, stdout=out, stderr=err, stdin=subprocess.DEVNULL)
+        deadline = monotonic() + timeout
+        last_read, last_change = read_chars(process.pid), monotonic()
+        outcome = None
+        interval = 0.05
+        while process.poll() is None:
+            now = monotonic()
+            if now >= deadline:
+                outcome = "timeout"
+                break
+            current = read_chars(process.pid)
+            if current != last_read:
+                last_read, last_change = current, now
+            elif now - last_change >= stall_seconds:
+                outcome = STALLED
+                break
+            sleep(interval)
+            interval = min(poll, interval * 2)
+        if outcome is not None:
+            process.kill()
+            process.wait()
+    if outcome == "timeout":
+        return None
+    if outcome == STALLED:
+        return STALLED
+    with open(out_path, encoding="utf-8", errors="surrogateescape") as fh:
+        stdout = fh.read()
+    with open(err_path, encoding="utf-8", errors="surrogateescape") as fh:
+        stderr = fh.read()
+    return subprocess.CompletedProcess(command, process.returncode, stdout=stdout, stderr=stderr)
+
+
+def _yr_scan(job: dict, rules: str, batch: list[str], timeout: float, threads: int | None = None):
     list_path = os.path.join(WORK_DIR, "batch.txt")
     with open(list_path, "w", encoding="utf-8", errors="surrogateescape") as fh:
         fh.writelines(path + "\n" for path in batch)
@@ -356,7 +422,7 @@ def _yr_scan(job: dict, rules: str, batch: list[str], timeout: float) -> subproc
         "--print-meta",
         "--disable-console-logs",
         "--threads",
-        str(job["threads"]),
+        str(threads or job["threads"]),
         "--timeout",
         str(job["file_timeout_seconds"]),
         "--skip-larger",
@@ -364,12 +430,21 @@ def _yr_scan(job: dict, rules: str, batch: list[str], timeout: float) -> subproc
         rules,
         list_path,
     ]
-    try:
-        return subprocess.run(
-            command, capture_output=True, text=True, errors="surrogateescape", timeout=timeout, check=False
-        )
-    except subprocess.TimeoutExpired:
-        return None
+    return run_watched(command, timeout)
+
+
+def batch_outcome(completed, batch: list[str], root: str) -> tuple[dict[str, list[list]], set[str]]:
+    """(hits by path, paths that count as errors) for one batch. Clean files print
+    nothing, so a `yr` that did not exit 0 leaves every file without a hit
+    unchecked: all of them are errors, never clean (live 2026-12-01: a killed
+    run had its whole batch counted as clean)."""
+    if completed == STALLED:
+        return {}, set(batch)
+    found = parse_scan_output(completed.stdout)
+    failed = errored_paths(completed.stderr, set(batch), root)
+    if completed.returncode != 0:
+        failed |= {path for path in batch if path not in found}
+    return found, failed
 
 
 def scan(job: dict, now: datetime) -> tuple[dict, str | None]:
@@ -454,14 +529,20 @@ def scan(job: dict, now: datetime) -> tuple[dict, str | None]:
         batch = to_scan[start : start + BATCH_SIZE]
         absolute = [root + entry[0] for entry in batch]
         completed = _yr_scan(job, compiled, absolute, remaining)
+        if completed == STALLED:
+            # Once more on one thread; the hang seen live did not repeat.
+            remaining = deadline - time.monotonic()
+            completed = _yr_scan(job, compiled, absolute, remaining, threads=1) if remaining > 0 else None
+            if completed == STALLED and len(error_samples) < MAX_ERROR_SAMPLES:
+                error_samples.append(f"yr stopped making progress twice on files {start + 1}-{start + len(batch)}")
         if completed is None:
             time_limit_reached = True
             break
-        found = parse_scan_output(completed.stdout)
-        failed = errored_paths(completed.stderr, set(absolute), root)
-        if completed.returncode != 0 and not failed and not found:
-            failed = set(absolute)
-        for line in completed.stderr.splitlines():
+        found, failed = batch_outcome(completed, absolute, root)
+        lines = completed.stderr.splitlines() if completed != STALLED else []
+        if completed != STALLED and completed.returncode != 0 and not completed.stderr.strip():
+            lines = [process_failure(completed)]
+        for line in lines:
             if len(error_samples) < MAX_ERROR_SAMPLES and line.strip():
                 error_samples.append(line.replace(root, "")[:300])
         for (path, size, mtime, ctime), full_path in zip(batch, absolute, strict=True):
