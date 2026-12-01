@@ -28,7 +28,7 @@ zabbix_export:
         {$RESURGAM.GAPS.UNPROTECTED.MAX}. The offsite lag thresholds are set in RESURGAM (3-2-1 Gaps page).
       vendor:
         name: RESURGAM
-        version: 0.3-4
+        version: 0.3-5
       groups:
         - name: Templates/Applications
       items:
@@ -212,6 +212,77 @@ zabbix_export:
           tags:
             - tag: component
               value: 3-2-1
+        - uuid: efcbccd3384d43f6af92a4702e195932
+          name: 'Get change anomalies'
+          type: HTTP_AGENT
+          key: resurgam.change_anomalies
+          delay: 5m
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'GET /api/v1/zabbix/change-anomalies: how many workloads have suspicious backups (possible ransomware). The anomaly items take their values from here.'
+          url: '{$RESURGAM.URL}/api/v1/zabbix/change-anomalies'
+          headers:
+            - name: Authorization
+              value: 'Bearer {$RESURGAM.TOKEN}'
+          tags:
+            - tag: component
+              value: raw
+        - uuid: 8171e41beb6b489f81671d1ef67cce3b
+          name: 'Change anomalies: Suspicious workloads'
+          type: DEPENDENT
+          key: resurgam.anomalies.suspicious
+          delay: '0'
+          value_type: UNSIGNED
+          description: 'Workloads with a backup in the last 14 days that changed far more than usual or whose data stopped compressing, not accepted in RESURGAM.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.suspicious_workloads
+          master_item:
+            key: resurgam.change_anomalies
+          tags:
+            - tag: component
+              value: security
+          triggers:
+            - uuid: 6e98cbc8efb64169a8ceb9e9a4a5dc0a
+              expression: 'last(/RESURGAM by HTTP/resurgam.anomalies.suspicious)>0'
+              name: 'RESURGAM: Workloads with unusual backup changes'
+              event_name: 'RESURGAM: {ITEM.LASTVALUE1} workloads with unusual backup changes'
+              priority: WARNING
+              description: 'A backup changed far more than usual, or its data no longer compresses. Check the guest; RESURGAM -> Change anomalies shows the backup before it, or accept it as a normal change.'
+              dependencies:
+                - name: 'RESURGAM: Possible ransomware: backups changed and no longer compress'
+                  expression: 'last(/RESURGAM by HTTP/resurgam.anomalies.critical)>0'
+              tags:
+                - tag: scope
+                  value: security
+        - uuid: 9b303e8457954003a56fe2ef76297fc7
+          name: 'Change anomalies: Critical workloads'
+          type: DEPENDENT
+          key: resurgam.anomalies.critical
+          delay: '0'
+          value_type: UNSIGNED
+          description: 'Of those, workloads whose backup both changed far more than usual and no longer compresses -- what encryption by ransomware looks like.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.critical_workloads
+          master_item:
+            key: resurgam.change_anomalies
+          tags:
+            - tag: component
+              value: security
+          triggers:
+            - uuid: 3d11997129c14696aa19c1f06de3ddce
+              expression: 'last(/RESURGAM by HTTP/resurgam.anomalies.critical)>0'
+              name: 'RESURGAM: Possible ransomware: backups changed and no longer compress'
+              event_name: 'RESURGAM: {ITEM.LASTVALUE1} workloads look encrypted in their latest backups'
+              priority: HIGH
+              description: 'A backup changed far more than usual and its data no longer compresses. Check the guest now. RESURGAM -> Change anomalies shows the last backup before it as restore point.'
+              tags:
+                - tag: scope
+                  value: security
       discovery_rules:
         - uuid: 1fb1ff7ba0ea43b0a9c43ed253a60dcc
           name: 'Datastore discovery'

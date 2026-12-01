@@ -69,6 +69,10 @@ import type {
   DatastoreRole,
   DatastoreUsageOut,
   DatastoreChangeRateOut,
+  AcceptChangeAnomalyRequest,
+  ChangeAnomaliesOut,
+  ChangeAnomalyOut,
+  ChangeAnomalyThresholds,
   GroupChangeRateOut,
   JobCapabilitiesOut,
   FileIndexDefaultExcludePatternsOut,
@@ -871,6 +875,14 @@ export const backupGapsApi = {
     apiRequest<BackupGapThresholds>("/backup-gaps/thresholds", { method: "PUT", body }),
   checkCluster: (pveClusterId: string) =>
     apiRequest<PveClusterGapCheckOut>(`/backup-gaps/pve-clusters/${pveClusterId}/check`, { method: "POST" }),
+};
+
+export const changeAnomaliesApi = {
+  list: () => apiRequest<ChangeAnomaliesOut>("/change-anomalies"),
+  accept: (body: AcceptChangeAnomalyRequest) =>
+    apiRequest<ChangeAnomalyOut>("/change-anomalies/acceptances", { method: "POST", body }),
+  updateThresholds: (body: ChangeAnomalyThresholds) =>
+    apiRequest<ChangeAnomalyThresholds>("/change-anomalies/thresholds", { method: "PUT", body }),
 };
 
 export const s3EndpointsApi = {

@@ -112,6 +112,7 @@ export const NAV_TREE: NavSection[] = [
     children: [
       { labelKey: "nav.reportingCapacityTrends", path: "/reporting/capacity-trends" },
       { labelKey: "nav.reportingBackupGaps", path: "/reporting/backup-gaps" },
+      { labelKey: "nav.reportingChangeAnomalies", path: "/reporting/change-anomalies" },
       { labelKey: "nav.reportingTenantUsage", path: "/reporting/tenant-usage" },
       { labelKey: "nav.reportingRecoveryEvidence", path: "/reporting/recovery-evidence" },
     ],
@@ -200,6 +201,7 @@ export const IMPLEMENTED_PATHS = new Set<string>([
   "/administration/audit-log",
   "/reporting/capacity-trends",
   "/reporting/backup-gaps",
+  "/reporting/change-anomalies",
   "/reporting/tenant-usage",
   "/reporting/recovery-evidence",
   "/recovery/restore-center",

@@ -2637,6 +2637,8 @@ export interface ChangeRateSnapshotOut {
   added_bytes: number | null;
   not_counted_reason: ChangeRateNotCountedReason | null;
   covers_hours: number | null;
+  anomaly?: ChangeAnomalySeverity | null;
+  anomaly_accepted?: boolean;
 }
 
 export interface ChangeRateSummaryOut {
@@ -2683,4 +2685,58 @@ export interface DatastoreChangeRateOut {
   workloads_with_figures: number;
   snapshots_pending: number;
   top: WorkloadChangeOut[];
+}
+
+// ADR 0035: change anomaly detection (possible ransomware).
+export type ChangeAnomalySeverity = "critical" | "warning";
+export type ChangeAnomalySignal = "volume" | "incompressible";
+
+export interface ChangeAnomalyAcceptanceOut {
+  reason: string;
+  accepted_by: string | null;
+  accepted_at: string;
+}
+
+export interface SuspiciousBackupOut {
+  snapshot_time: string;
+  severity: ChangeAnomalySeverity;
+  signals: ChangeAnomalySignal[];
+  changed_bytes: number;
+  changed_bytes_per_day: number;
+  baseline_bytes_per_day: number;
+  factor: number | null;
+  compression_ratio: number;
+  baseline_compression_ratio: number;
+  acceptance: ChangeAnomalyAcceptanceOut | null;
+}
+
+export interface ChangeAnomalyOut {
+  backup_group_id: string;
+  workload_label: string;
+  backup_type: string;
+  datastore_id: string;
+  datastore_name: string;
+  customer_id: string | null;
+  customer_name: string | null;
+  severity: ChangeAnomalySeverity | null;
+  open_count: number;
+  first_open_at: string | null;
+  last_good_snapshot_time: string | null;
+  backups: SuspiciousBackupOut[];
+}
+
+export interface ChangeAnomalyThresholds {
+  factor: number;
+  min_changed_bytes: number;
+}
+
+export interface ChangeAnomaliesOut {
+  thresholds: ChangeAnomalyThresholds;
+  anomalies: ChangeAnomalyOut[];
+}
+
+export interface AcceptChangeAnomalyRequest {
+  backup_group_id: string;
+  snapshot_time: string;
+  reason: string;
 }

@@ -301,6 +301,7 @@ appliance's address already filled in, and lists every value to enter in Zabbix.
 | Each datastore (discovered) | used %, used, available, total size, time since last measurement, net growth per day, full in (days; -1 = no full date), data added by backups in the last 24 h, the workload that added the most in that time (bytes and name; see *Change rate per workload*) | "filling up" > `{$RESURGAM.DATASTORE.PUSED.WARN}` (warning), "almost full" > `{$RESURGAM.DATASTORE.PUSED.CRIT}` (high), "will be full within weeks" <= `{$RESURGAM.DATASTORE.FULL.DAYS.WARN}` days (warning), "will be full soon" <= `{$RESURGAM.DATASTORE.FULL.DAYS.CRIT}` days (high), "not measured for a while" > `{$RESURGAM.DATA.AGE.MAX}` (average) |
 | Each PBS × task type (discovered: backup, verify, prune, garbage_collection, sync) | status of the newest task, time since it started | "Last … task failed" (average), "No … task for too long" > `{$RESURGAM.JOB.AGE.MAX}` (warning) |
 | 3-2-1 gaps | guests in no backup job, offsite copy gaps, critical offsite gaps, largest offsite lag (hours; -1 = no copy expected) | "PVE guests without a backup job" > `{$RESURGAM.GAPS.UNPROTECTED.MAX}` (warning), "Workloads without a current offsite copy" > 0 (warning), "Offsite copies missing or far behind" > 0 (high). Same counting as *3-2-1 gaps*; accepted gaps are not counted |
+| Change anomalies | workloads with unusual backup changes, of them critical (both signals) | "Workloads with unusual backup changes" > 0 (warning), "Possible ransomware: backups changed and no longer compress" > 0 (high). Accepted backups are not counted |
 
 For an S3-backed datastore the used / available / total items are the local cache filesystem (see
 *S3-backed datastores*), so "filling up" means the cache disk; "full in" is always -1. Discovery passes
@@ -463,6 +464,42 @@ Where you see it:
 - **Reporting → Tenant usage**: change per day per tenant, for sizing. It is not billed; billing stays
   on stored GB.
 - **Zabbix** and the API: `GET /backup-groups/{id}/change-rate`, `GET /datastores/{id}/change-rate`.
+
+### Change anomalies: possible ransomware
+
+Ransomware that encrypts a guest shows up in its next backup: far more data changed than usual, and
+the data no longer compresses (encrypted data is close to random). *Reporting → Change Anomalies*
+lists every workload whose backups in the last 14 days look like that (design: ADR 0035). It builds on
+*Change rate per workload* above.
+
+Each backup is compared with the backups of the 14 days before it, at least 4 of them. With fewer
+(weekly backups, say) the last 4 backups within 60 days are used; a weekly workload is checked from
+its 5th backup on:
+
+- **Unusual volume**: its changed data per day is at least 5× the usual (the median of those 14 days)
+  and at least 1 GiB.
+- **No longer compresses**: its uploaded data compresses to 90 % or more of its size, while it usually
+  compresses to 75 % or less. Only backups with at least 1 GiB changed are checked.
+
+One signal is a **warning** ("Unusual change"), both together are **critical** ("Possible
+ransomware"). Each raises one alarm per workload on the Dashboard and through the alert mailer, a
+badge on the workload in the Backups pages, and the Zabbix items above. Full uploads and the oldest
+known backup are never checked, nor are sync-job copies.
+
+**The same signals come from planned changes**: an OS upgrade, a database reload, defragmentation, a
+new encrypted volume inside the guest. RESURGAM never acts on its own. Check the guest, then either:
+
+- restore: the page shows the **last backup before it**, the newest backup before the first
+  suspicious one that PBS still listed at the last sync; or
+- **Accept as normal** (platform admins): with a reason, kept in the audit log and not changeable. The
+  backup then raises no alarm; later backups are still checked.
+
+Platform admins set the factor (2–100, default 5) and the minimum change (default 1 GiB) at the bottom
+of the page. A guest whose data never compresses (media files, an encrypted volume) can only get the
+volume signal. Slow ransomware that encrypts a little each day stays below the factor; File Index
+signals (renamed files, new extensions) are planned as a second stage.
+
+API: `GET /change-anomalies`, `POST /change-anomalies/acceptances`, `PUT /change-anomalies/thresholds`.
 
 ### 3-2-1 gaps: unprotected guests and offsite copies
 

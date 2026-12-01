@@ -13,6 +13,7 @@ from resurgam_api.auth.models import AuthenticatedUser
 from resurgam_api.auth.scope import effective_group_customer_id, visible_customer_ids
 from resurgam_api.db import get_db
 from resurgam_api.errors import ResurgamApiError
+from resurgam_api.inventory.change_anomaly import compute_anomalies
 from resurgam_api.inventory.change_rate import GroupChangeRate, SnapshotChange, compute_change_rates
 from resurgam_api.inventory.offsite import copy_group_ids
 from resurgam_api.inventory.workload_label import workload_label
@@ -53,8 +54,11 @@ def _hours(value: timedelta | None) -> float | None:
     return None if value is None else round(value / timedelta(hours=1), 2)
 
 
-def _snapshot_out(change: SnapshotChange) -> ChangeRateSnapshotOut:
+def _snapshot_out(change: SnapshotChange, suspicious: dict | None = None) -> ChangeRateSnapshotOut:
+    backup = (suspicious or {}).get(change.snapshot_time)
     return ChangeRateSnapshotOut(
+        anomaly=backup.severity if backup is not None else None,
+        anomaly_accepted=backup is not None and backup.accepted is not None,
         snapshot_time=change.snapshot_time,
         has_figures=change.has_figures,
         changed_bytes=change.changed_bytes,
@@ -90,7 +94,10 @@ def get_group_change_rate(
         raise ResurgamApiError(code="not_found", message="Backup group not found.", status_code=404)
 
     copies = copy_group_ids(db, [group])
-    rate = compute_change_rates(db, [group], datetime.now(UTC), days, copies)[group.id]
+    now = datetime.now(UTC)
+    rate = compute_change_rates(db, [group], now, days, copies)[group.id]
+    anomaly = compute_anomalies(db, [group], now).get(group.id)
+    suspicious = {b.snapshot_time: b for b in anomaly.backups} if anomaly else {}
     return GroupChangeRateOut(
         backup_group_id=group.id,
         workload_label=workload_label(group),
@@ -99,7 +106,7 @@ def get_group_change_rate(
         days=days,
         summary=_summary(rate),
         daily=[ChangeRateDayOut(**vars(d)) for d in rate.days],
-        snapshots=[_snapshot_out(s) for s in rate.snapshots],
+        snapshots=[_snapshot_out(s, suspicious) for s in rate.snapshots],
     )
 
 

@@ -14,11 +14,22 @@ the signed update bundle, where the appliance's Updates page shows it before you
   - Capacity & Trends shows what the backups add per day and the workloads adding the most.
   - Tenant usage shows the change per tenant, for sizing only (not billed).
   - Zabbix gets the data added in the last 24 h per datastore and the largest single workload
-    (template revision 0.3-4: re-import it).
+    (re-import the template).
   - The Collector reads each backup's manifest once and backfills existing history over its next
     runs. Migration 0076.
   - API: `GET /backup-groups/{id}/change-rate`, `GET /datastores/{id}/change-rate`, new fields on
     snapshots and customer billing.
+- **Change anomalies (possible ransomware)** (ADR 0035): every backup is compared with the 14 days
+  before it. A backup that changed at least 5× more than usual, or whose data suddenly no longer
+  compresses, raises a warning; both together are critical ("Possible ransomware").
+  - New page Reporting → Change Anomalies: the signals, the last backup before it as suggested restore
+    point, and "Accept as normal" with an audited reason (platform admins). Thresholds (factor,
+    minimum change) are settings on the same page.
+  - Alarms on the Dashboard and through the alert mailer, a badge on the workload in the Backups
+    pages, suspicious backups marked in the change-rate view.
+  - Zabbix: suspicious and critical workload counts with triggers (template revision 0.3-5).
+  - API: `GET /change-anomalies`, `POST /change-anomalies/acceptances`,
+    `PUT /change-anomalies/thresholds`, `GET /zabbix/change-anomalies`. Migration 0077.
 
 ## 0.3.2
 

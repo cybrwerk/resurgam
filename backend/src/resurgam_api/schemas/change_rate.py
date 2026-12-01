@@ -42,6 +42,14 @@ class ChangeRateSnapshotOut(BaseModel):
         description="The time this backup's upload covers, in hours: since the previous backup RESURGAM knows of "
         "(pruned ones included), at most the workload's usual backup interval. Null for the oldest known backup."
     )
+    anomaly: Literal["critical", "warning"] | None = Field(
+        default=None,
+        description="Set when this backup is suspicious (ADR 0035: changed far more than usual and/or stopped "
+        "compressing); see GET /change-anomalies for the signals. Null = not suspicious.",
+    )
+    anomaly_accepted: bool = Field(
+        default=False, description="A platform admin accepted this suspicious backup as a normal change."
+    )
 
 
 _PER_DAY = (

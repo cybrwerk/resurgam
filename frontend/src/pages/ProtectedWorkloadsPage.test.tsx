@@ -8,6 +8,7 @@ import { renderWithProviders } from "../test/testUtils";
 import { ProtectedWorkloadsPage } from "./ProtectedWorkloadsPage";
 
 vi.mock("../api/resources", () => ({
+  changeAnomaliesApi: { list: vi.fn() },
   customersApi: { list: vi.fn() },
   pbsInstancesApi: { list: vi.fn() },
   datastoresApi: { list: vi.fn(), backupGroups: vi.fn() },
@@ -23,7 +24,8 @@ vi.mock("../api/resources", () => ({
   pveClustersApi: { list: vi.fn() },
 }));
 
-const { customersApi, pbsInstancesApi, datastoresApi, inventoryApi, pveClustersApi } = await import("../api/resources");
+const { changeAnomaliesApi, customersApi, pbsInstancesApi, datastoresApi, inventoryApi, pveClustersApi } =
+  await import("../api/resources");
 vi.mocked(pveClustersApi.list).mockResolvedValue([]);
 
 const CUSTOMER_A: CustomerOut = {
@@ -100,6 +102,7 @@ function setup() {
   vi.mocked(datastoresApi.list).mockResolvedValue([DATASTORE]);
   vi.mocked(datastoresApi.backupGroups).mockResolvedValue([VM_GROUP, CT_GROUP, OTHER_CUSTOMER_VM]);
   vi.mocked(inventoryApi.defaultFileIndexExcludePatterns).mockResolvedValue({ patterns: [] });
+  vi.mocked(changeAnomaliesApi.list).mockResolvedValue({ thresholds: { factor: 5, min_changed_bytes: 1 }, anomalies: [] });
 }
 
 describe("ProtectedWorkloadsPage", () => {
@@ -149,6 +152,34 @@ describe("ProtectedWorkloadsPage", () => {
     const table = within(screen.getByRole("table"));
     expect(table.getByText("Acme AG")).toBeInTheDocument();
     expect(table.getByText("Primary PBS / main-store")).toBeInTheDocument();
+  });
+
+  it("marks a workload with unusual backup changes", async () => {
+    setup();
+    vi.mocked(changeAnomaliesApi.list).mockResolvedValue({
+      thresholds: { factor: 5, min_changed_bytes: 1 },
+      anomalies: [
+        {
+          backup_group_id: "group-vm",
+          workload_label: "100",
+          backup_type: "vm",
+          datastore_id: "ds-1",
+          datastore_name: "main-store",
+          customer_id: null,
+          customer_name: null,
+          severity: "critical",
+          open_count: 1,
+          first_open_at: null,
+          last_good_snapshot_time: null,
+          backups: [],
+        },
+      ],
+    });
+    renderWithProviders(<ProtectedWorkloadsPage titleKey="nav.backupsVms" backupType="vm" />);
+
+    await waitFor(() => expect(screen.getByText("Unusual change")).toBeInTheDocument());
+    expect(screen.getAllByText("Unusual change")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Unusual change" })).toHaveAttribute("href", "/reporting/change-anomalies");
   });
 
   it("shows an empty state when nothing matches", async () => {

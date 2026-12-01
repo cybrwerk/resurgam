@@ -23,6 +23,7 @@ from resurgam_api.auth.dependency import require_role
 from resurgam_api.config import Settings, get_settings
 from resurgam_api.db import get_db
 from resurgam_api.errors import ResurgamApiError
+from resurgam_api.inventory.change_anomaly import visible_anomalies
 from resurgam_api.inventory.change_rate import datastore_change_24h
 from resurgam_api.inventory.usage import NOT_APPLICABLE_FORECAST, compute_capacity_forecast, load_daily_peaks
 from resurgam_api.lab_setup.pairing import read_ca_certificate
@@ -33,6 +34,7 @@ from resurgam_api.models.pbs import PbsInstance
 from resurgam_api.models.usage import UsageMeasurement
 from resurgam_api.schemas.zabbix import (
     ZabbixBackupGapsOut,
+    ZabbixChangeAnomaliesOut,
     ZabbixDatastoreDiscoveryEntry,
     ZabbixDatastoreDiscoveryOut,
     ZabbixDatastoreUsageOut,
@@ -284,4 +286,18 @@ def zabbix_backup_gaps(db: Session = Depends(get_db), _user=Depends(_require_pla
         offsite_critical=summary.offsite_critical,
         offsite_max_lag_hours=summary.offsite_max_lag_hours if summary.offsite_max_lag_hours is not None else -1,
         excepted=summary.excepted,
+    )
+
+
+@router.get("/change-anomalies", response_model=ZabbixChangeAnomaliesOut)
+def zabbix_change_anomalies(
+    db: Session = Depends(get_db), _user=Depends(_require_platform_admin)
+) -> ZabbixChangeAnomaliesOut:
+    """Change anomaly counts for the template's "Change anomalies" items (ADR
+    0035), from the same computation as GET /change-anomalies."""
+    found = visible_anomalies(db, None, datetime.now(UTC))
+    open_ = [a for a, _ in found if a.severity is not None]
+    return ZabbixChangeAnomaliesOut(
+        suspicious_workloads=len(open_),
+        critical_workloads=sum(1 for a in open_ if a.severity == "critical"),
     )

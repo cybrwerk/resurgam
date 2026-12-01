@@ -270,6 +270,12 @@ def test_template_reads_only_fields_the_api_provides():
         assert re.match(r"\$\.(\w+)$", path), path
         assert path[2:] in gap_fields, path
 
+    anomaly_fields = set(schemas.ZabbixChangeAnomaliesOut.model_fields)
+    dependent = [i for i in template["items"] if i.get("master_item", {}).get("key") == "resurgam.change_anomalies"]
+    assert len(dependent) == 2
+    for item in dependent:
+        assert item["preprocessing"][0]["parameters"][0][2:] in anomaly_fields
+
 
 def test_setup_summarizes_what_zabbix_will_discover(
     client, platform_admin_headers, db_session, monkeypatch, test_settings
