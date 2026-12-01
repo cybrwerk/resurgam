@@ -328,6 +328,18 @@ class _BytesReader:
         return chunk
 
 
+def process_failure(done: subprocess.CompletedProcess) -> str:
+    """What a failed `yr` said, or how it ended when it said nothing. Found live
+    2026-12-01: killed by a signal (the helper's CPU type), `yr` left stderr empty
+    and the scan reported a blank compile error."""
+    message = (done.stderr or "").strip() or (done.stdout or "").strip()
+    if message:
+        return message[:2000]
+    if done.returncode < 0:
+        return f"yr was killed by signal {-done.returncode} without a message."
+    return f"yr exited with status {done.returncode} without a message."
+
+
 def _yr_scan(job: dict, rules: str, batch: list[str], timeout: float) -> subprocess.CompletedProcess | None:
     list_path = os.path.join(WORK_DIR, "batch.txt")
     with open(list_path, "w", encoding="utf-8", errors="surrogateescape") as fh:
@@ -377,11 +389,13 @@ def scan(job: dict, now: datetime) -> tuple[dict, str | None]:
         check=False,
     )
     if compiling.returncode != 0:
-        return {"status": "failed", "error": "The rules do not compile: " + compiling.stderr.strip()[:2000]}, None
+        return {"status": "failed", "error": "The rules do not compile: " + process_failure(compiling)}, None
 
     _progress(phase="mounting")
     share._run(["systemctl", "disable", "--now", "ssh.service", "ssh.socket"])
     os.makedirs(share.SHARE_ROOT, exist_ok=True)
+    _progress(phase="waiting_for_disks")
+    share.wait_for_serials([d["serial"] for d in job["disks"]])
     candidates, missing = share.plan_volumes(share._lsblk(), job["disks"])
     volumes: list[dict] = []
     for candidate in candidates:

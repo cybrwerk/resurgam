@@ -188,7 +188,9 @@ def download_forge(package: str, *, client: httpx.Client | None = None) -> Forge
         with client.stream("GET", FORGE_URL.format(package=package)) as response:
             if response.status_code != 200:
                 raise RulesError("yara_forge_download", f"GitHub answered HTTP {response.status_code}.")
-            final_url = str(response.url)
+            # GitHub redirects twice: to /releases/download/<tag>/... and then
+            # to its asset CDN, whose URL carries no tag. Search the whole chain.
+            chain = [str(r.url) for r in response.history] + [str(response.url)]
             for chunk in response.iter_bytes():
                 body.extend(chunk)
                 if len(body) > MAX_FORGE_ZIP_BYTES:
@@ -198,7 +200,7 @@ def download_forge(package: str, *, client: httpx.Client | None = None) -> Forge
     finally:
         if own_client:
             client.close()
-    match = _FORGE_TAG_RE.search(final_url)
+    match = next((m for m in (_FORGE_TAG_RE.search(url) for url in chain) if m), None)
     try:
         with zipfile.ZipFile(io.BytesIO(bytes(body))) as archive:
             info = archive.getinfo(FORGE_MEMBER.format(package=package))

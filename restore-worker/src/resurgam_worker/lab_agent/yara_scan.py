@@ -55,9 +55,12 @@ from resurgam_worker.pve_client.qm import (
     start_vm,
     stop_vm,
     vm_status,
+    wait_for_guest_agent,
 )
 
 logger = logging.getLogger("resurgam_worker.lab_agent.yara_scan")
+
+HELPER_CPU = "host"
 
 STATE_DIR = "/var/lib/resurgam-lab-agent/yara"
 SCANS_DIR = f"{STATE_DIR}/scans"
@@ -338,21 +341,37 @@ def helper_description(claim: YaraScanClaim) -> str:
     )
 
 
-def helper_options(
-    claim: YaraScanClaim, snippet_volume: str, devices: dict[str, str], archives: list[str], data: dict[str, str]
-) -> dict[str, str]:
-    options = {
+def helper_options(claim: YaraScanClaim, snippet_volume: str, data: dict[str, str]) -> dict[str, str]:
+    """`qm set` options for the clone before it boots: cloud-init, size, and the
+    input and output disks (plain devices without partitions, so they can never
+    be taken for the helper's own root). The backup's disks follow in
+    `disk_options` once the helper has booted."""
+    return {
         "cicustom": f"user={snippet_volume}",
         "tags": HELPER_TAG,
         "agent": "enabled=1",
+        "hotplug": "disk,usb",
+        # `yr` dies with SIGILL on a reduced CPU model: live 2026-12-01 both kvm64
+        # (the template has no `cpu` line) and x86-64-v2-AES. The helper is a
+        # throwaway VM that never migrates, so it gets the node's own CPU.
+        "cpu": HELPER_CPU,
         "cores": str(claim.helper_cores),
         "memory": str(claim.helper_memory_mb),
+        INPUT_SLOT: f"{data['input']},ro=1,serial={INPUT_SERIAL},backup=0",
+        OUTPUT_SLOT: f"{data['output']},serial={OUTPUT_SERIAL},backup=0",
     }
-    for index, archive in enumerate(archives, start=1):
-        options[f"scsi{index}"] = f"{devices[archive]},ro=1,serial=rsgm{index},backup=0"
-    options[INPUT_SLOT] = f"{data['input']},ro=1,serial={INPUT_SERIAL},backup=0"
-    options[OUTPUT_SLOT] = f"{data['output']},serial={OUTPUT_SERIAL},backup=0"
-    return options
+
+
+def disk_options(devices: dict[str, str], archives: list[str]) -> dict[str, str]:
+    """The backup's disks, read-only, hot-plugged once the guest agent answers.
+    Found live 2026-12-01: a backup of a VM made from the same cloud image as the
+    helper (here: the helper template itself) carries the same root PARTUUID;
+    attached at boot, the kernel mounted the backup's read-only partition as the
+    helper's root and cloud-init never ran. The helper's script waits for them."""
+    return {
+        f"scsi{index}": f"{devices[archive]},ro=1,serial=rsgm{index},backup=0"
+        for index, archive in enumerate(archives, start=1)
+    }
 
 
 def _read_progress(vmid: int) -> dict | None:
@@ -485,10 +504,12 @@ def run_scan(
         with open(snippet_path, "w", encoding="utf-8") as fh:
             fh.write(claim.user_data)
 
-        set_vm_options(vmid, helper_options(claim, snippet_volume, devices, archives, data))
+        set_vm_options(vmid, helper_options(claim, snippet_volume, data))
         # Offline: no network card at all.
         delete_vm_options(vmid, ["net0"])
         start_vm(vmid)
+        wait_for_guest_agent(vmid, timeout_seconds=config.disk_mount_ready_timeout_seconds)
+        set_vm_options(vmid, disk_options(devices, archives))
         state = wait_for_helper(claim, vmid, client, sleep=sleep, monotonic=monotonic)
         if state == "timeout":
             stop_vm(vmid)

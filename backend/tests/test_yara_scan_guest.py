@@ -166,6 +166,8 @@ def helper(tmp_path, monkeypatch):
     monkeypatch.setattr(module.share, "SHARE_ROOT", str(share_root))
     monkeypatch.setattr(module.share, "_run", lambda *a, **kw: None)
     monkeypatch.setattr(module.share, "_lsblk", lambda: {"blockdevices": []})
+    waited = []
+    monkeypatch.setattr(module.share, "wait_for_serials", lambda serials: waited.append(serials))
     monkeypatch.setattr(module.share, "plan_volumes", lambda lsblk, disks: (["c1", "c2"], []))
 
     def mount(candidate, volumes):
@@ -182,7 +184,7 @@ def helper(tmp_path, monkeypatch):
         "max_scan_seconds": 600,
         "disks": [{"index": 1, "serial": "rsgm1", "archive": "drive-scsi0.img.fidx"}],
     }
-    return {"work": work, "volume": volume, "job": job}
+    return {"work": work, "volume": volume, "job": job, "waited": waited}
 
 
 def _keep_manifest(helper, manifest):
@@ -192,6 +194,8 @@ def _keep_manifest(helper, manifest):
 def test_full_then_incremental_scan(helper):
     result, manifest = scan_guest.scan(helper["job"], NOW)
     assert result["status"] == "ok"
+    # The backup's disks are hot-plugged after boot; the scan waits for them.
+    assert helper["waited"] == [["rsgm1"]]
     assert result["incremental"] is False
     assert result["full_scan_reason"] == "no_previous_scan"
     # Regular files only: the symlink is never listed.
@@ -261,3 +265,36 @@ def test_rules_that_do_not_compile_fail_the_scan(helper):
     assert result["status"] == "failed"
     assert "do not compile" in result["error"] and "E001" in result["error"]
     assert manifest is None
+
+
+def test_wait_for_serials_waits_for_hot_plugged_disks_and_gives_up_in_time(monkeypatch):
+    from resurgam_api.disk_mounts import share_helper_guest as share
+
+    monkeypatch.setattr(share, "_run", lambda *a, **kw: None)
+    views = iter(
+        [
+            {"blockdevices": [{"type": "disk", "serial": "rsgmyin"}]},
+            {"blockdevices": [{"type": "disk", "serial": "rsgm1"}]},
+            {"blockdevices": [{"type": "disk", "serial": "rsgm1"}, {"type": "disk", "serial": "rsgm2 "}]},
+        ]
+    )
+    sleeps = []
+    share.wait_for_serials(["rsgm1", "rsgm2"], lsblk=lambda: next(views), sleep=sleeps.append)
+    assert len(sleeps) == 2
+
+    # A disk that never appears: give up after the timeout, plan_volumes reports it missing.
+    sleeps.clear()
+    share.wait_for_serials(["rsgm9"], timeout=0, lsblk=lambda: {"blockdevices": []}, sleep=sleeps.append)
+    assert sleeps == []
+
+
+def test_a_silent_yr_failure_still_says_how_it_ended():
+    import subprocess
+
+    def done(rc, out="", err=""):
+        return subprocess.CompletedProcess(["yr"], rc, stdout=out, stderr=err)
+
+    assert scan_guest.process_failure(done(1, err="error: bad rule\n")) == "error: bad rule"
+    assert scan_guest.process_failure(done(1, out="oops")) == "oops"
+    assert scan_guest.process_failure(done(-4)) == "yr was killed by signal 4 without a message."
+    assert scan_guest.process_failure(done(2)) == "yr exited with status 2 without a message."

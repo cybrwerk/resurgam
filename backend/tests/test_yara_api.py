@@ -174,6 +174,11 @@ def test_forge_download_and_refresh(db_session, yr_engine, test_settings):
                     "yara-forge-rules-core.zip"
                 },
             )
+        if request.url.path.startswith("/YARAHQ/yara-forge/releases/download/"):
+            # GitHub then redirects to its asset CDN, whose URL carries no tag.
+            return httpx.Response(
+                302, headers={"location": "https://release-assets.githubusercontent.com/github-production/abc?sig=x"}
+            )
         return httpx.Response(200, content=_forge_zip(RULE))
 
     client = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True)

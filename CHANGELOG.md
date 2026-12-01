@@ -46,6 +46,12 @@ the signed update bundle, where the appliance's Updates page shows it before you
   - Rules: none are shipped. Load YARA Forge (core or extended, weekly updates) and/or upload your own
     `.yar` files; every change is compile-checked with the YARA-X 1.25.0 engine in the appliance image.
   - API: `/yara/*`, `GET /zabbix/yara`, lab agent `/lab-agent/yara-scan-jobs/*`. Migration 0078.
+  - The helper runs with the node's own CPU type (`cpu: host`): `yr` dies on reduced CPU models.
+- **Fixed: Disk Mounts could boot the helper from the backup's disk.** When the backed-up VM was made
+  from the same cloud image as the share helper, its disk carries the same root partition ID, and the
+  helper started from the backup's read-only copy instead of its own disk: setup never ran and the
+  mount timed out. The backup's disks are now attached only after the helper has booted. Update the
+  lab agent on the lab node.
 
 ## 0.3.2
 

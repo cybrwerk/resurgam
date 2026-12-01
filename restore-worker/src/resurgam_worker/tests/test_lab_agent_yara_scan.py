@@ -185,20 +185,25 @@ def test_loop_devices_are_detached_only_when_ours(monkeypatch, tmp_path):
     assert calls == [["--detach", "/dev/loop5"]]
 
 
-def test_helper_options_attach_everything_read_only_but_the_output():
+def test_helper_boots_with_only_the_data_disks_and_gets_the_backup_disks_hot_plugged():
     options = yara_scan.helper_options(
-        _claim(),
-        "local:snippets/x.yaml",
-        {"drive-scsi0.img.fidx": "/dev/loop1", "drive-scsi1.img.fidx": "/dev/loop2"},
-        ["drive-scsi0.img.fidx", "drive-scsi1.img.fidx"],
-        {"input": "/dev/loop3", "output": "/dev/loop4"},
+        _claim(), "local:snippets/x.yaml", {"input": "/dev/loop3", "output": "/dev/loop4"}
     )
-    assert options["scsi1"] == "/dev/loop1,ro=1,serial=rsgm1,backup=0"
-    assert options["scsi2"] == "/dev/loop2,ro=1,serial=rsgm2,backup=0"
     assert options["scsi29"] == "/dev/loop3,ro=1,serial=rsgmyin,backup=0"
     assert options["scsi30"] == "/dev/loop4,serial=rsgmyout,backup=0"
     assert options["cores"] == "4" and options["memory"] == "4096"
-    assert "net0" not in options
+    assert "disk" in options["hotplug"].split(",")
+    assert options["cpu"] == "host"
+    assert "net0" not in options and "scsi1" not in options
+
+    disks = yara_scan.disk_options(
+        {"drive-scsi0.img.fidx": "/dev/loop1", "drive-scsi1.img.fidx": "/dev/loop2"},
+        ["drive-scsi0.img.fidx", "drive-scsi1.img.fidx"],
+    )
+    assert disks == {
+        "scsi1": "/dev/loop1,ro=1,serial=rsgm1,backup=0",
+        "scsi2": "/dev/loop2,ro=1,serial=rsgm2,backup=0",
+    }
 
 
 # --- a whole run ------------------------------------------------------------------------------------
@@ -260,6 +265,7 @@ def node(monkeypatch, tmp_path):
     monkeypatch.setattr(yara_scan, "resolve_storage_path", lambda volume: str(snippet))
     monkeypatch.setattr(yara_scan, "set_vm_options", lambda vmid, options: events.append(("set", options)))
     monkeypatch.setattr(yara_scan, "delete_vm_options", lambda vmid, keys: events.append(("delete", keys)))
+    monkeypatch.setattr(yara_scan, "wait_for_guest_agent", lambda vmid, timeout_seconds: events.append(("agent", vmid)))
 
     def start(vmid):
         events.append(("start", vmid))
@@ -320,8 +326,12 @@ def test_a_whole_scan(node):
     assert reported[:5] == ["data_device", "data_device", "mapped_device", "helper_vmid", "snippet_volume"]
     assert client.progress[0] == {"data_device": {"role": "input", "device": "/dev/loop20"}}
     assert ("losetup", True) in events and ("losetup", False) in events
-    options = next(e[1] for e in events if e[0] == "set")
-    assert options["scsi1"] == "/dev/loop30,ro=1,serial=rsgm1,backup=0"
+    # The backup's disks are hot-plugged only after the helper booted.
+    steps = [e[0] for e in events if e[0] in ("set", "start", "agent")]
+    assert steps == ["set", "start", "agent", "set"]
+    boot, hotplug = (e[1] for e in events if e[0] == "set")
+    assert "scsi1" not in boot and boot["scsi29"].startswith("/dev/loop20,ro=1")
+    assert hotplug == {"scsi1": "/dev/loop30,ro=1,serial=rsgm1,backup=0"}
     assert ("delete", ["net0"]) in events
     assert any("progress" in p for p in client.progress)
 

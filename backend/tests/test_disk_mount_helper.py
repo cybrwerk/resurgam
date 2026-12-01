@@ -217,7 +217,7 @@ def test_user_data_carries_config_and_script_but_no_secret():
 
 def test_guest_script_runs_with_the_standard_library_only():
     imports = re.findall(r"^(?:import|from) (\S+)", helper_config.guest_script(), flags=re.MULTILINE)
-    assert set(imports) <= {"__future__", "ipaddress", "json", "os", "re", "subprocess", "sys"}
+    assert set(imports) <= {"__future__", "ipaddress", "json", "os", "re", "subprocess", "sys", "time"}
 
 
 def test_serials_fit_qemu_and_nic_ipconfig_values():
