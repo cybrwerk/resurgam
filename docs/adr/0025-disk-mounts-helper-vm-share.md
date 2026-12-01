@@ -243,7 +243,7 @@ which means the helper's own root is mounted, it hot-plugs the mapped disks (`ho
 `ro=1` as before). `setup` waits up to 10 minutes for the disks' serials; disks still missing are reported
 as missing, as before.
 
-Live-verified on PVE 9.3.1 the same day, with a backup of the helper template 9005 itself (the PARTUUID
+Live-verified on PVE 9.3.1 the same day, with a backup of the helper template itself (the PARTUUID
 collision case): the helper came up with its own disk as `/` (`sda1`). The backup's disk (`serial=rsgm1`)
 was hot-plugged and its ext4 and vfat partitions mounted under `/srv/resurgam`. The mount was `ready` 35 s
 after the claim. Over SMB3, files could be read, a write was refused (`NT_STATUS_ACCESS_DENIED`) and a
