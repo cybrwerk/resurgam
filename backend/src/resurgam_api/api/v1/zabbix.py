@@ -32,6 +32,7 @@ from resurgam_api.models.identity import RoleKey
 from resurgam_api.models.inventory import TaskRun
 from resurgam_api.models.pbs import PbsInstance
 from resurgam_api.models.usage import UsageMeasurement
+from resurgam_api.schemas.yara import ZabbixYaraOut
 from resurgam_api.schemas.zabbix import (
     ZabbixBackupGapsOut,
     ZabbixChangeAnomaliesOut,
@@ -300,4 +301,27 @@ def zabbix_change_anomalies(
     return ZabbixChangeAnomaliesOut(
         suspicious_workloads=len(open_),
         critical_workloads=sum(1 for a in open_ if a.severity == "critical"),
+    )
+
+
+@router.get(
+    "/yara",
+    response_model=ZabbixYaraOut,
+    summary="Malware scan counts for Zabbix",
+)
+def zabbix_yara(db: Session = Depends(get_db), _user=Depends(_require_platform_admin)) -> ZabbixYaraOut:
+    """Malware scan counts for the template's "Malware scan" items (ADR 0036):
+    workloads whose newest scanned backup has open YARA hits, scans that failed
+    in the last 24 hours and scans waiting for the lab agent."""
+    from resurgam_api.models.inventory import BackupGroup
+    from resurgam_api.models.yara import YaraScan, YaraScanStatus
+    from resurgam_api.yara.scans import failed_in_last_day, workload_states
+
+    group_ids = [row[0] for row in db.query(YaraScan.backup_group_id).distinct()]
+    groups = db.query(BackupGroup).filter(BackupGroup.id.in_(group_ids)).all() if group_ids else []
+    states = workload_states(db, groups)
+    return ZabbixYaraOut(
+        workloads_with_hits=sum(1 for s in states.values() if s.latest_verdict == "hits"),
+        failed_scans_24h=failed_in_last_day(db, datetime.now(UTC)),
+        queued_scans=db.query(YaraScan).filter(YaraScan.status == YaraScanStatus.QUEUED.value).count(),
     )

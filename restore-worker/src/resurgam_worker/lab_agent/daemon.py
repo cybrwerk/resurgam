@@ -31,6 +31,8 @@ from resurgam_worker.lab_agent.file_index import (
 )
 from resurgam_worker.lab_agent.instant_recovery import process_instant_recovery_job
 from resurgam_worker.lab_agent.setup_jobs import process_setup_job
+from resurgam_worker.lab_agent.yara_scan import run_scan as run_yara_scan
+from resurgam_worker.lab_agent.yara_scan import teardown as teardown_yara_scan
 from resurgam_worker.pbs_client.errors import PbsClientError
 from resurgam_worker.pbs_client.map import fetch_original_vm_config, list_snapshot_archives, map_snapshot, unmap
 from resurgam_worker.pve_client.errors import PveClientError, PveCommandFailedError
@@ -724,12 +726,23 @@ def _run_setup_job(job, config: LabAgentConfig, client: LabAgentClient) -> None:
         logger.exception("lab-agent: setup job %s crashed", job.id)
 
 
+def _run_yara_scan(job, config: LabAgentConfig, client: LabAgentClient) -> None:
+    try:
+        run_yara_scan(job, config, client)
+    except LabAgentApiError as exc:
+        logger.info("lab-agent: skipping yara scan %s: %s", job.id, exc)
+    except Exception:  # a thread's uncaught exception is only printed to stderr -- log it properly
+        logger.exception("lab-agent: yara scan %s crashed", job.id)
+
+
 @dataclass
 class PollState:
     """What survives between poll passes -- kept outside `poll_once` so a pass
     that fails half-way still remembers a setup thread it already started."""
 
     setup_thread: threading.Thread | None = None
+    # YARA scans (ADR 0036): one at a time, for hours -- in a thread.
+    yara_thread: threading.Thread | None = None
     # Instant Recovery (ADR 0030): monotonic time of the last heartbeat per plan.
     instant_recovery_heartbeats: dict[str, float] = field(default_factory=dict)
     # Consecutive failed read probes per plan and disk slot ("<plan id>:<slot>").
@@ -821,6 +834,25 @@ def poll_once(config: LabAgentConfig, client: LabAgentClient, state: PollState) 
             process_disk_mount_job(disk_mount_job, config, client)
         except LabAgentApiError as exc:
             logger.info("lab-agent: skipping disk-mount job %s: %s", disk_mount_job.id, exc)
+
+    # YARA scans (ADR 0036): teardowns inline (seconds), one scan at a time in
+    # a thread (a scan takes hours and must not hold up the other queues).
+    try:
+        yara_jobs = client.list_yara_scan_jobs() if has_pbs_token else []
+    except LabAgentApiError as exc:
+        logger.warning("lab-agent: could not reach RESURGAM backend (yara scan jobs): %s", exc)
+        yara_jobs = []
+    for yara_job in [j for j in yara_jobs if j.kind == "teardown"]:
+        try:
+            teardown_yara_scan(yara_job, client)
+        except LabAgentApiError as exc:
+            logger.info("lab-agent: skipping yara teardown %s: %s", yara_job.id, exc)
+    scan_jobs = [j for j in yara_jobs if j.kind == "scan"]
+    if scan_jobs and (state.yara_thread is None or not state.yara_thread.is_alive()):
+        state.yara_thread = threading.Thread(
+            target=_run_yara_scan, args=(scan_jobs[0], config, client), name="yara-scan", daemon=True
+        )
+        state.yara_thread.start()
 
     # Instant Recovery (ADR 0030): start, watch, finish, discard. A start runs
     # inline (a few minutes at most: map + overlays + create + start); the

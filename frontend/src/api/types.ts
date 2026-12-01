@@ -2740,3 +2740,149 @@ export interface AcceptChangeAnomalyRequest {
   snapshot_time: string;
   reason: string;
 }
+
+// --- YARA malware scan (ADR 0036) ---------------------------------------------
+
+export type YaraScanStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+export type YaraVerdict = "clean" | "hits" | "incomplete";
+
+export interface YaraVolumeOut {
+  name: string | null;
+  archive: string | null;
+  partition: string | null;
+  fstype: string | null;
+  mounted: boolean;
+  reason: string | null;
+  detail: string | null;
+}
+
+export interface YaraHitAcceptanceOut {
+  reason: string;
+  accepted_by: string | null;
+  accepted_at: string;
+}
+
+export interface YaraHitOut {
+  id: string;
+  path: string;
+  rule: string;
+  namespace: string;
+  tags: string[];
+  description: string | null;
+  unchanged: boolean;
+  acceptance: YaraHitAcceptanceOut | null;
+}
+
+export interface YaraScanOut {
+  id: string;
+  backup_group_id: string;
+  backup_snapshot_id: string;
+  workload_label: string;
+  datastore_name: string;
+  customer_name: string | null;
+  snapshot_time: string;
+  trigger: "manual" | "anomaly" | "schedule";
+  full_scan: boolean;
+  status: YaraScanStatus;
+  verdict: YaraVerdict | null;
+  open_hits: number;
+  total_hits: number;
+  requested_by: string | null;
+  ruleset_id: string;
+  ruleset_created_at: string | null;
+  created_at: string;
+  claimed_at: string | null;
+  finished_at: string | null;
+  cancel_requested: boolean;
+  error: string | null;
+  progress: {
+    phase?: string;
+    files_total?: number;
+    files_to_scan?: number;
+    files_done?: number;
+    bytes_done?: number;
+    hits?: number;
+  };
+  incremental: boolean | null;
+  files_total: number | null;
+  files_scanned: number | null;
+  files_unchanged: number | null;
+  files_too_large: number | null;
+  files_unscannable: number | null;
+  files_errors: number | null;
+  bytes_scanned: number | null;
+  time_limit_reached: boolean | null;
+  volumes: YaraVolumeOut[];
+  teardown_pending: boolean;
+}
+
+export interface YaraScanDetailOut extends YaraScanOut {
+  hits: YaraHitOut[];
+  error_samples: string[];
+}
+
+export interface YaraWorkloadOut {
+  backup_group_id: string;
+  workload_label: string;
+  datastore_name: string;
+  customer_name: string | null;
+  scheduled: boolean;
+  latest_scan_id: string | null;
+  latest_snapshot_time: string | null;
+  latest_verdict: YaraVerdict | null;
+  latest_open_hits: number;
+  last_clean_snapshot_time: string | null;
+  active_scan_id: string | null;
+  active_scan_status: YaraScanStatus | null;
+}
+
+export interface YaraSettingsBody {
+  scan_cluster_id: string | null;
+  forge_package: "off" | "core" | "extended";
+  forge_auto_update: boolean;
+  scan_on_anomaly: boolean;
+  window_start_hour: number;
+  window_end_hour: number;
+  helper_cores: number;
+  helper_memory_mb: number;
+  skip_larger_mb: number;
+  file_timeout_seconds: number;
+  max_scan_hours: number;
+  full_rescan_days: number;
+}
+
+export interface YaraSettingsOut extends YaraSettingsBody {
+  scan_cluster_problems: string[];
+  forge_release: string | null;
+  forge_checked_at: string | null;
+  forge_error: string | null;
+}
+
+export interface YaraRuleSourceOut {
+  namespace: string;
+  name: string;
+  kind: "forge" | "upload";
+  sha256: string;
+  size: number;
+  rule_count: number;
+  added_at: string | null;
+  added_by: string | null;
+  forge_release: string | null;
+}
+
+export interface YaraRulesetOut {
+  id: string;
+  sha256: string;
+  rule_count: number;
+  engine_version: string;
+  change: string;
+  created_at: string;
+  sources: YaraRuleSourceOut[];
+}
+
+export interface YaraRulesOut {
+  engine_available: boolean;
+  engine_version: string;
+  active: YaraRulesetOut | null;
+  history: YaraRulesetOut[];
+}

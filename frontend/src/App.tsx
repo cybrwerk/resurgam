@@ -25,6 +25,7 @@ import { JobsPruneGcPage } from "./pages/JobsPruneGcPage";
 import { JobsReplicationSyncPage } from "./pages/JobsReplicationSyncPage";
 import { JobsVerificationPage } from "./pages/JobsVerificationPage";
 import { LoginPage } from "./pages/LoginPage";
+import { MalwareScanPage } from "./pages/MalwareScanPage";
 import { NotAvailablePage } from "./pages/NotAvailablePage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { PbsInstancesPage } from "./pages/PbsInstancesPage";
@@ -70,6 +71,7 @@ const PAGE_BY_PATH: Record<string, ReactNode> = {
   "/reporting/capacity-trends": <CapacityTrendsPage />,
   "/reporting/backup-gaps": <BackupGapsPage />,
   "/reporting/change-anomalies": <ChangeAnomaliesPage />,
+  "/reporting/malware-scan": <MalwareScanPage />,
   "/reporting/tenant-usage": <BillingPage />,
   "/reporting/recovery-evidence": <RecoveryEvidencePage />,
   "/recovery/restore-center": <RestoreCenterPage />,

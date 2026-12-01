@@ -3,7 +3,14 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
-import { changeAnomaliesApi, customersApi, datastoresApi, inventoryApi, pbsInstancesApi } from "../api/resources";
+import {
+  changeAnomaliesApi,
+  customersApi,
+  datastoresApi,
+  inventoryApi,
+  pbsInstancesApi,
+  yaraApi,
+} from "../api/resources";
 import type { BackupGroupOut } from "../api/types";
 import { DataTable, type DataTableColumn } from "../components/DataTable";
 import { EmptyState } from "../components/EmptyState";
@@ -12,6 +19,7 @@ import { InlineAlert } from "../components/InlineAlert";
 import { PageHeader } from "../components/PageHeader";
 import { PriorGenerationsModal } from "../components/PriorGenerationsModal";
 import { ChangeRateModal } from "../components/ChangeRateModal";
+import { MalwareScanModal } from "../components/YaraScan";
 import { RestorePointsModal } from "../components/RestorePointsModal";
 import { StatusBadge } from "../components/StatusBadge";
 import { EncryptionBadge } from "../components/EncryptionBadge";
@@ -57,6 +65,7 @@ export function ProtectedWorkloadsPage({ titleKey, backupType }: ProtectedWorklo
   const [excludePatternsGroup, setExcludePatternsGroup] = useState<BackupGroupOut | null>(null);
   const [historyGroup, setHistoryGroup] = useState<BackupGroupOut | null>(null);
   const [changeRateGroup, setChangeRateGroup] = useState<BackupGroupOut | null>(null);
+  const [malwareGroup, setMalwareGroup] = useState<BackupGroupOut | null>(null);
 
   const customersQuery = useQuery({ queryKey: ["customers"], queryFn: customersApi.list });
   const instancesQuery = useQuery({ queryKey: ["pbs-instances"], queryFn: pbsInstancesApi.list });
@@ -65,6 +74,12 @@ export function ProtectedWorkloadsPage({ titleKey, backupType }: ProtectedWorklo
   const anomaliesQuery = useQuery({ queryKey: ["change-anomalies"], queryFn: changeAnomaliesApi.list });
   const anomalyByGroup = new Map(
     (anomaliesQuery.data?.anomalies ?? []).filter((a) => a.severity !== null).map((a) => [a.backup_group_id, a]),
+  );
+
+  // ADR 0036: workloads whose newest scanned backup has malware hits get a badge.
+  const yaraQuery = useQuery({ queryKey: ["yara", "workloads"], queryFn: yaraApi.workloads });
+  const malwareByGroup = new Set(
+    (yaraQuery.data?.workloads ?? []).filter((w) => w.latest_verdict === "hits").map((w) => w.backup_group_id),
   );
 
   const datastoreIds = datastoresQuery.data?.map((d) => d.id) ?? [];
@@ -171,6 +186,14 @@ export function ProtectedWorkloadsPage({ titleKey, backupType }: ProtectedWorklo
                   </Link>
                 </>
               )}
+              {malwareByGroup.has(row.id) && (
+                <>
+                  {" "}
+                  <Link to="/reporting/malware-scan" onClick={(e) => e.stopPropagation()} title={t("yara.badgeHint")}>
+                    <StatusBadge tone="danger" label={t("yara.badge")} />
+                  </Link>
+                </>
+              )}
             </span>
             <span className={styles.workloadLocation} title={location}>
               <span>{datastoreLabel(row)}</span> · <span>{row.namespace || "/"}</span>
@@ -272,6 +295,17 @@ export function ProtectedWorkloadsPage({ titleKey, backupType }: ProtectedWorklo
           >
             {t("changeRate.button")}
           </button>
+          {row.backup_type === "vm" && (
+            <button
+              type="button"
+              className={`button buttonGhost ${styles.compactButton}`}
+              title={t("yara.open")}
+              aria-label={t("yara.openFor", { workload: workloadLabel(row) })}
+              onClick={() => setMalwareGroup(row)}
+            >
+              {t("yara.button")}
+            </button>
+          )}
           <button
             type="button"
             className={`button buttonGhost ${styles.compactButton}`}
@@ -370,6 +404,14 @@ export function ProtectedWorkloadsPage({ titleKey, backupType }: ProtectedWorklo
           onSaved={() => {
             for (const id of datastoreIds) queryClient.invalidateQueries({ queryKey: ["backup-groups", id] });
           }}
+        />
+      )}
+
+      {malwareGroup && (
+        <MalwareScanModal
+          groupId={malwareGroup.id}
+          workloadLabel={workloadLabel(malwareGroup)}
+          onClose={() => setMalwareGroup(null)}
         />
       )}
 

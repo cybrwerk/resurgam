@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
@@ -7,6 +9,14 @@ from resurgam_api.config import get_settings
 from resurgam_api.errors import register_exception_handlers
 from resurgam_api.middleware import correlation_id_middleware
 from resurgam_api.version import running_version
+from resurgam_api.yara import forge_updater
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    # ADR 0036: weekly YARA Forge refresh (only where the YARA-X engine exists).
+    forge_updater.start()
+    yield
 
 
 def create_app() -> FastAPI:
@@ -20,6 +30,7 @@ def create_app() -> FastAPI:
         redoc_url="/api/redoc",
         openapi_url="/api/openapi.json",
         swagger_ui_parameters={"persistAuthorization": True},
+        lifespan=_lifespan,
     )
 
     # Added first so it wraps outermost — CORS headers must be present on

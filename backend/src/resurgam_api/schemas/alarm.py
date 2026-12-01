@@ -28,7 +28,9 @@ class AlarmOut(BaseModel):
             "GET /backup-gaps for each workload. "
             "`change_anomaly_critical` / `change_anomaly_warning` (a workload's backup changed far more than usual "
             "and its data no longer compresses / one of the two -- possible ransomware; one per workload, see "
-            "GET /change-anomalies)."
+            "GET /change-anomalies). "
+            "`yara_hits` (the malware scan of a workload's newest scanned backup found YARA hits not accepted as false "
+            "positives; one per workload, see GET /yara/workloads)."
         )
     )
     severity: str = Field(description="`critical` or `warning`.")

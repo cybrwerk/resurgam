@@ -79,6 +79,7 @@ class AlarmType(str, Enum):
     # compressing (possible ransomware). One per workload.
     CHANGE_ANOMALY_CRITICAL = "change_anomaly_critical"
     CHANGE_ANOMALY_WARNING = "change_anomaly_warning"
+    YARA_HITS = "yara_hits"
 
 
 class AlarmSeverity(str, Enum):
@@ -508,6 +509,53 @@ def _change_anomaly_alarms(db: Session, visible: set[uuid.UUID] | None, now: dat
     return alarms
 
 
+def _yara_alarms(db: Session, visible: set[uuid.UUID] | None) -> list[AlarmOut]:
+    """ADR 0036: one critical alarm per workload whose newest scanned backup has
+    YARA hits not accepted as false positives."""
+    from resurgam_api.auth.scope import effective_group_customer_id
+    from resurgam_api.models.datastore import DatastoreCustomerAssignment
+    from resurgam_api.models.yara import YaraScan
+    from resurgam_api.yara.scans import workload_states
+
+    group_ids = [row[0] for row in db.query(YaraScan.backup_group_id).distinct()]
+    if not group_ids:
+        return []
+    assignments = {a.datastore_id: a for a in db.query(DatastoreCustomerAssignment).all()}
+    groups = []
+    customers = {}
+    for group in db.query(BackupGroup).filter(BackupGroup.id.in_(group_ids)).all():
+        customer_id = effective_group_customer_id(group, assignments.get(group.datastore_id))
+        if visible is None or customer_id in visible:
+            groups.append(group)
+            customers[group.id] = customer_id
+    alarms: list[AlarmOut] = []
+    states = workload_states(db, groups)
+    for group in groups:
+        state = states[group.id]
+        if state.latest_verdict != "hits":
+            continue
+        label = group.resolved_name or f"{group.backup_type}/{group.backup_id}"
+        clean = (
+            f" Last clean backup: {state.last_clean_snapshot_time:%Y-%m-%d %H:%M} UTC."
+            if state.last_clean_snapshot_time
+            else " No clean backup is known."
+        )
+        alarms.append(
+            AlarmOut(
+                type=AlarmType.YARA_HITS.value,
+                severity=AlarmSeverity.CRITICAL.value,
+                customer_id=customers[group.id],
+                message=(
+                    f"{label}: the malware scan of the backup of {state.latest.snapshot_time:%Y-%m-%d %H:%M} UTC "
+                    f"found {state.latest_open_hits} YARA hit(s). Check the files, or accept false positives.{clean}"
+                ),
+                entity_type="backup_group",
+                entity_id=group.id,
+            )
+        )
+    return alarms
+
+
 def _attach_customer_names(db: Session, alarms: list[AlarmOut]) -> None:
     """Every alarm carries a bare `customer_id` from the two collectors
     above; this resolves each to a display name + the three-letter
@@ -544,6 +592,7 @@ def compute_alarms(db: Session, visible: set[uuid.UUID] | None) -> list[AlarmOut
         + _key_store_alarms(db, visible)
         + _backup_gap_alarms(db, visible, now)
         + _change_anomaly_alarms(db, visible, now)
+        + _yara_alarms(db, visible)
     )
     _attach_customer_names(db, alarms)
     return alarms

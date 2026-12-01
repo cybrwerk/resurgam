@@ -22,9 +22,10 @@ vi.mock("../api/resources", () => ({
   },
   fileRestoreApi: { list: vi.fn(), download: vi.fn() },
   pveClustersApi: { list: vi.fn() },
+  yaraApi: { workloads: vi.fn(), scans: vi.fn(), createScan: vi.fn() },
 }));
 
-const { changeAnomaliesApi, customersApi, pbsInstancesApi, datastoresApi, inventoryApi, pveClustersApi } =
+const { changeAnomaliesApi, customersApi, pbsInstancesApi, datastoresApi, inventoryApi, pveClustersApi, yaraApi } =
   await import("../api/resources");
 vi.mocked(pveClustersApi.list).mockResolvedValue([]);
 
@@ -103,6 +104,7 @@ function setup() {
   vi.mocked(datastoresApi.backupGroups).mockResolvedValue([VM_GROUP, CT_GROUP, OTHER_CUSTOMER_VM]);
   vi.mocked(inventoryApi.defaultFileIndexExcludePatterns).mockResolvedValue({ patterns: [] });
   vi.mocked(changeAnomaliesApi.list).mockResolvedValue({ thresholds: { factor: 5, min_changed_bytes: 1 }, anomalies: [] });
+  vi.mocked(yaraApi.workloads).mockResolvedValue({ workloads: [] });
 }
 
 describe("ProtectedWorkloadsPage", () => {
@@ -130,6 +132,37 @@ describe("ProtectedWorkloadsPage", () => {
     expect(screen.getByText("101")).toBeInTheDocument();
     // the ct group must not show up on the vm page
     expect(screen.queryByText("200")).not.toBeInTheDocument();
+  });
+
+  it("marks workloads with malware hits and offers a scan for VMs", async () => {
+    setup();
+    vi.mocked(yaraApi.workloads).mockResolvedValue({
+      workloads: [
+        {
+          backup_group_id: "group-vm",
+          workload_label: "100",
+          datastore_name: "store1",
+          customer_name: null,
+          scheduled: false,
+          latest_scan_id: "scan-1",
+          latest_snapshot_time: "2026-11-30T00:00:00Z",
+          latest_verdict: "hits",
+          latest_open_hits: 2,
+          last_clean_snapshot_time: null,
+          active_scan_id: null,
+          active_scan_status: null,
+        },
+      ],
+    });
+    vi.mocked(inventoryApi.snapshots).mockResolvedValue([]);
+    vi.mocked(yaraApi.scans).mockResolvedValue({ scans: [] });
+    const user = userEvent.setup();
+    renderWithProviders(<ProtectedWorkloadsPage titleKey="nav.backupsVms" backupType="vm" />);
+
+    await waitFor(() => expect(screen.getByText("Malware")).toBeInTheDocument());
+    expect(screen.getAllByText("Malware")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Scan backups of 100 for malware" }));
+    expect(await screen.findByText(/Malware scan: 100/)).toBeInTheDocument();
   });
 
   it("filters by customer", async () => {

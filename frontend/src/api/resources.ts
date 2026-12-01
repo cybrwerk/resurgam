@@ -181,6 +181,14 @@ import type {
   ApiTokenCreateRequest,
   ApiTokenGrantableOut,
   ApiTokenOut,
+  YaraHitOut,
+  YaraRulesetOut,
+  YaraRulesOut,
+  YaraScanDetailOut,
+  YaraScanOut,
+  YaraSettingsBody,
+  YaraSettingsOut,
+  YaraWorkloadOut,
 } from "./types";
 
 export const setupApi = {
@@ -883,6 +891,38 @@ export const changeAnomaliesApi = {
     apiRequest<ChangeAnomalyOut>("/change-anomalies/acceptances", { method: "POST", body }),
   updateThresholds: (body: ChangeAnomalyThresholds) =>
     apiRequest<ChangeAnomalyThresholds>("/change-anomalies/thresholds", { method: "PUT", body }),
+};
+
+export const yaraApi = {
+  scans: (backupGroupId?: string) =>
+    apiRequest<{ scans: YaraScanOut[] }>(
+      backupGroupId ? `/yara/scans?backup_group_id=${encodeURIComponent(backupGroupId)}` : "/yara/scans",
+    ),
+  scan: (id: string) => apiRequest<YaraScanDetailOut>(`/yara/scans/${id}`),
+  createScan: (backupSnapshotId: string, fullScan: boolean) =>
+    apiRequest<YaraScanOut>("/yara/scans", {
+      method: "POST",
+      body: { backup_snapshot_id: backupSnapshotId, full_scan: fullScan },
+    }),
+  cancelScan: (id: string) => apiRequest<YaraScanOut>(`/yara/scans/${id}/cancel`, { method: "POST" }),
+  acceptHit: (hitId: string, reason: string) =>
+    apiRequest<YaraHitOut>("/yara/hit-acceptances", { method: "POST", body: { hit_id: hitId, reason } }),
+  workloads: () => apiRequest<{ workloads: YaraWorkloadOut[] }>("/yara/workloads"),
+  setSchedule: (backupGroupId: string, scheduled: boolean) =>
+    apiRequest<YaraWorkloadOut>(`/yara/workloads/${backupGroupId}/schedule`, {
+      method: "PUT",
+      body: { scheduled },
+    }),
+  settings: () => apiRequest<YaraSettingsOut>("/yara/settings"),
+  updateSettings: (body: YaraSettingsBody) =>
+    apiRequest<YaraSettingsOut>("/yara/settings", { method: "PUT", body }),
+  rules: () => apiRequest<YaraRulesOut>("/yara/rules"),
+  refreshForge: () => apiRequest<YaraRulesOut>("/yara/rules/forge-refresh", { method: "POST" }),
+  uploadRules: (file: File) => uploadFile<YaraRulesOut>("/yara/rules/uploads", file),
+  removeSource: (namespace: string) =>
+    apiRequest<{ active: YaraRulesetOut | null }>(`/yara/rules/sources/${encodeURIComponent(namespace)}`, {
+      method: "DELETE",
+    }),
 };
 
 export const s3EndpointsApi = {

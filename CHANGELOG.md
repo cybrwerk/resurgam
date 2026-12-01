@@ -30,6 +30,22 @@ the signed update bundle, where the appliance's Updates page shows it before you
   - Zabbix: suspicious and critical workload counts with triggers (template revision 0.3-5).
   - API: `GET /change-anomalies`, `POST /change-anomalies/acceptances`,
     `PUT /change-anomalies/thresholds`, `GET /zabbix/change-anomalies`. Migration 0077.
+- **Malware scan (YARA)** (ADR 0036): VM backups are checked for known malware with YARA rules, in a
+  disposable helper VM without network.
+  - The helper is a clone of the Disk Mounts share helper template; no new template is needed. It
+    opens the backup's disks read-only, and the lab node never opens the backup's file systems.
+  - Only files changed since the workload's last scan are read again. Every file is read when the
+    rules change, every 30 days, or on request.
+  - Scans start by hand, automatically after a change anomaly (the suspicious backup and the last
+    one before it), or daily per workload.
+  - New page Reporting → Malware Scan: verdict per scan (clean, hits, incomplete), every hit with
+    file and rule, the last clean backup per workload, and accepting false positives with an audited
+    reason. A "Scan" button per VM in the Backups pages and on the change-anomaly page.
+  - Critical alarm and a "Malware" badge when the newest scanned backup has hits. Zabbix: workloads
+    with hits, failed and queued scans (template revision 0.3-6).
+  - Rules: none are shipped. Load YARA Forge (core or extended, weekly updates) and/or upload your own
+    `.yar` files; every change is compile-checked with the YARA-X 1.25.0 engine in the appliance image.
+  - API: `/yara/*`, `GET /zabbix/yara`, lab agent `/lab-agent/yara-scan-jobs/*`. Migration 0078.
 
 ## 0.3.2
 

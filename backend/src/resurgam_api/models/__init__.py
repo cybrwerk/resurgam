@@ -39,6 +39,14 @@ from resurgam_api.models.sync import SyncJob
 from resurgam_api.models.tenancy import Customer
 from resurgam_api.models.update_source import UpdateSourceSettings
 from resurgam_api.models.usage import UsageMeasurement
+from resurgam_api.models.yara import (
+    YaraHitAcceptance,
+    YaraRuleset,
+    YaraScan,
+    YaraScanHit,
+    YaraScanWorkload,
+    YaraSettings,
+)
 
 __all__ = [
     "ApiToken",
@@ -99,4 +107,10 @@ __all__ = [
     "UserRoleAssignment",
     "VerifyStatus",
     "WebauthnCredential",
+    "YaraHitAcceptance",
+    "YaraRuleset",
+    "YaraScan",
+    "YaraScanHit",
+    "YaraScanWorkload",
+    "YaraSettings",
 ]
