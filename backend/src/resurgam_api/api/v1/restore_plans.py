@@ -11,8 +11,8 @@ from resurgam_api.auth.dependency import get_current_user
 from resurgam_api.auth.models import AuthenticatedUser
 from resurgam_api.auth.scope import effective_group_customer_id, require_restore_access, visible_customer_ids
 from resurgam_api.config import Settings, get_settings
-from resurgam_api.connectivity.models import TrustConfig
-from resurgam_api.connectivity.pve_api import check_vmid_free, list_guests, list_storages
+from resurgam_api.connectivity.models import RemoteGuest, RemoteStorage, TrustConfig
+from resurgam_api.connectivity.pve_api import check_vmid_free, extract_backup_config, list_guests, list_storages
 from resurgam_api.db import get_db
 from resurgam_api.errors import ResurgamApiError
 from resurgam_api.instant_recovery import checks as ir_checks
@@ -31,13 +31,15 @@ from resurgam_api.models.restore import (
 )
 from resurgam_api.models.secrets import SecretReference
 from resurgam_api.restore.checks import (
+    CheckEntry,
     check_name_conflict,
     check_pbs_storage_visibility,
     check_storage_capacity,
     check_vmid,
     classify_network_risk,
 )
-from resurgam_api.restore.command import generate_restore_command
+from resurgam_api.restore.command import generate_restore_command, pbs_volid
+from resurgam_api.restore.identity import check_guest_identity, config_uid
 from resurgam_api.schemas.restore import RestorePlanCreateRequest, RestorePlanOut
 from resurgam_api.secrets.local_provider import LocalEncryptedSecretsProvider
 
@@ -88,6 +90,50 @@ def _get_plan_or_404(db: Session, plan_id: uuid.UUID, user: AuthenticatedUser) -
     if visible is not None and plan.customer_id not in visible:
         raise ResurgamApiError(code="not_found", message="Restore plan not found.", status_code=404)
     return plan
+
+
+def identity_check(
+    cluster: PveCluster,
+    trust: TrustConfig,
+    token: str,
+    timeout: float,
+    *,
+    guests: list[RemoteGuest],
+    storages: list[RemoteStorage],
+    target_node: str,
+    target_vmid: int,
+    group: BackupGroup,
+    snapshot: BackupSnapshot,
+    datastore: Datastore,
+    allow_mismatch: bool,
+) -> CheckEntry | None:
+    """The `guest_identity` check of a full restore over an existing VMID
+    (restore/identity.py): compares the target guest's `uid` (from
+    `/cluster/resources`) with the backup's, read by PVE from the backup's
+    config. `None` when the VMID does not exist (the `vmid` check fails)."""
+    target = next((g for g in guests if g.vmid == target_vmid), None)
+    if target is None:
+        return None
+    backup_uid = backup_error = None
+    if target.uid is not None:
+        pbs_storage_id = next(
+            (s.storage for s in storages if s.type == "pbs" and s.pbs_datastore == datastore.name), None
+        )
+        if pbs_storage_id is None:
+            backup_error = f"no PVE storage for PBS datastore {datastore.name!r} on node {target_node!r}"
+        else:
+            volume = pbs_volid(pbs_storage_id, group.backup_type, group.backup_id, snapshot.snapshot_time)
+            text, backup_error = extract_backup_config(
+                cluster.host, cluster.port, trust, token, timeout, node=target_node, volume=volume
+            )
+            backup_uid = config_uid(text) if text is not None else None
+    return check_guest_identity(
+        target_vmid=target_vmid,
+        target_uid=target.uid,
+        backup_uid=backup_uid,
+        backup_error=backup_error,
+        allow_mismatch=allow_mismatch,
+    )
 
 
 @router.post("", response_model=RestorePlanOut)
@@ -191,6 +237,23 @@ def create_restore_plan(
                 storages_result.storages, datastore.name, group.namespace, pbs_instance.host, is_linked
             ),
         )
+        if body.vmid_intent == RestorePlanVmidIntent.EXISTING:
+            identity = identity_check(
+                cluster,
+                trust,
+                token,
+                timeout,
+                guests=guests_result.guests,
+                storages=storages_result.storages,
+                target_node=body.target_node,
+                target_vmid=body.target_vmid,
+                group=group,
+                snapshot=snapshot,
+                datastore=datastore,
+                allow_mismatch=body.allow_identity_mismatch,
+            )
+            if identity is not None:
+                checks.insert(1, identity)
 
     failing = [c for c in checks if c["status"] == "fail"]
     if failing:
@@ -233,6 +296,7 @@ def create_restore_plan(
             network_bridge=body.network_bridge,
             start_after_restore=body.start_after_restore,
             temp_name=temp_name,
+            allow_identity_mismatch=body.allow_identity_mismatch,
         )
 
     assignment = db.query(DatastoreCustomerAssignment).filter_by(datastore_id=datastore.id).one_or_none()
@@ -252,6 +316,7 @@ def create_restore_plan(
         network_bridge=body.network_bridge,
         start_after_restore=body.start_after_restore,
         network_danger_acknowledged=body.network_danger_acknowledged,
+        allow_identity_mismatch=body.allow_identity_mismatch,
         checks_result=checks,
         checks_performed_at=datetime.now(UTC),
         generated_command=command,
@@ -281,6 +346,7 @@ def create_restore_plan(
             "target_vmid": body.target_vmid,
             "method": body.method.value,
             **({"original_vm": original_vm.as_dict()} if original_vm else {}),
+            **({"allow_identity_mismatch": True} if body.allow_identity_mismatch else {}),
         },
     )
     db.commit()
@@ -321,7 +387,7 @@ def recheck_restore_plan(
     PVE state, only on the request's own fields plus the snapshot).
     """
     plan = _get_plan_or_404(db, plan_id, user)
-    _snapshot, group, datastore = _get_snapshot_group_and_datastore(db, plan.backup_snapshot_id)
+    snapshot, group, datastore = _get_snapshot_group_and_datastore(db, plan.backup_snapshot_id)
     cluster = db.get(PveCluster, plan.pve_cluster_id)
     if cluster is None:
         raise ResurgamApiError(code="not_found", message="PVE cluster not found.", status_code=404)
@@ -370,6 +436,23 @@ def recheck_restore_plan(
                 storages_result.storages, datastore.name, group.namespace, pbs_instance.host, is_linked
             ),
         )
+        if plan.vmid_intent == RestorePlanVmidIntent.EXISTING.value:
+            identity = identity_check(
+                cluster,
+                trust,
+                token,
+                timeout,
+                guests=guests_result.guests,
+                storages=storages_result.storages,
+                target_node=plan.target_node,
+                target_vmid=plan.target_vmid,
+                group=group,
+                snapshot=snapshot,
+                datastore=datastore,
+                allow_mismatch=plan.allow_identity_mismatch,
+            )
+            if identity is not None:
+                checks.insert(1, identity)
 
     plan.checks_result = checks
     plan.checks_performed_at = datetime.now(UTC)

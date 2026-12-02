@@ -383,6 +383,7 @@ export interface RestorePlanCreateRequest {
   network_bridge?: string | null;
   start_after_restore?: boolean;
   network_danger_acknowledged?: boolean;
+  allow_identity_mismatch?: boolean;
   method?: RestorePlanMethod;
 }
 
@@ -407,6 +408,7 @@ export interface RestorePlanOut {
   network_bridge: string | null;
   start_after_restore: boolean;
   network_danger_acknowledged: boolean;
+  allow_identity_mismatch: boolean;
   checks_result: RestorePlanCheckEntry[];
   checks_performed_at: string;
   generated_command: string;

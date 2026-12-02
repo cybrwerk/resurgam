@@ -128,6 +128,7 @@ const CREATED_PLAN: RestorePlanOut = {
   network_bridge: null,
   start_after_restore: false,
   network_danger_acknowledged: false,
+  allow_identity_mismatch: false,
   checks_result: [{ check: "vmid", status: "pass", message: "VMID 200 is free." }],
   checks_performed_at: "2026-01-03T00:00:00Z",
   generated_command: "qmrestore pbs-main:backup/vm/116/2026-01-02T00:00:00Z 200 --storage local-lvm --unique 1",
@@ -426,6 +427,42 @@ describe("RestoreCenterPage", () => {
     await user.clear(confirmInput);
     await user.type(confirmInput, "100");
     expect(executeButton).toBeEnabled();
+  });
+
+  it("sends the 'Overwrite a different guest' opt-in only for an existing VMID", async () => {
+    setup();
+    vi.mocked(restorePlansApi.create).mockResolvedValue({
+      ...CREATED_PLAN,
+      vmid_intent: "existing" as const,
+      target_vmid: 100,
+      allow_identity_mismatch: true,
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<RestoreCenterPage />);
+
+    await goToStep1AndPickSnapshot(user);
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(screen.getByRole("option", { name: "Primary PVE" })).toBeInTheDocument());
+    await user.selectOptions(screen.getByLabelText("PVE cluster"), "pve-1");
+    await waitFor(() => expect(screen.getByRole("option", { name: "pve1" })).toBeInTheDocument());
+    await user.selectOptions(screen.getByLabelText("Node"), "pve1");
+    await waitFor(() => expect(screen.getByRole("option", { name: "local-lvm" })).toBeInTheDocument());
+    await user.selectOptions(screen.getByLabelText("Storage"), "local-lvm");
+    expect(screen.queryByLabelText("Overwrite a different guest")).not.toBeInTheDocument();
+    await user.click(screen.getByLabelText("Restore into an existing VMID"));
+    await user.click(screen.getByLabelText("Overwrite a different guest"));
+    await user.type(screen.getByLabelText("Target VMID"), "100");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText(/100 · Overwrite a different guest/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create restore plan" }));
+
+    await waitFor(() => expect(restorePlansApi.create).toHaveBeenCalled());
+    expect(vi.mocked(restorePlansApi.create).mock.calls[0][0]).toMatchObject({
+      vmid_intent: "existing",
+      allow_identity_mismatch: true,
+    });
   });
 
   it("executes the plan and shows progress until completion", async () => {

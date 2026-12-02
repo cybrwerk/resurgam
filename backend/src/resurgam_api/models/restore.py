@@ -125,6 +125,11 @@ class RestorePlan(Base, UUIDPrimaryKeyMixin, CreatedAtMixin):
     # (whether it includes a "to start manually" line) -- never executes.
     start_after_restore: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     network_danger_acknowledged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # PVE 9.3+ (restore/identity.py): the operator opted in to overwriting a
+    # guest that the backup does not belong to; sends `allow-identity-mismatch`.
+    allow_identity_mismatch: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
 
     checks_result: Mapped[list] = mapped_column(JSONB, nullable=False)
     checks_performed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

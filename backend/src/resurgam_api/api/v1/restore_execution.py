@@ -14,6 +14,7 @@ from resurgam_api.config import Settings, get_settings
 from resurgam_api.connectivity.pve_api import (
     PveWriteError,
     get_ct_config,
+    get_node_version,
     get_task_status,
     get_vm_config,
     list_storages,
@@ -47,6 +48,7 @@ from resurgam_api.restore.execution import (
     network_updates,
     next_execution_status,
 )
+from resurgam_api.restore.identity import supports_identity_option
 from resurgam_api.schemas.restore import RestorePlanOut, RestorePlanRejectRequest
 
 router = APIRouter(prefix="/restore-plans", tags=["restore-plans"])
@@ -295,6 +297,14 @@ def execute_restore_plan(
         network_bridge=plan.network_bridge,
         temp_name=plan.temp_name,
     )
+    # PVE 9.3+ only: older nodes reject the unknown parameter, and have no
+    # guest identities to compare anyway (restore/identity.py).
+    identity_override = False
+    if plan.allow_identity_mismatch:
+        version, _ = get_node_version(cluster.host, cluster.port, trust, token, timeout, node=plan.target_node)
+        identity_override = supports_identity_option(version)
+        if identity_override:
+            params["allow_identity_mismatch"] = True
 
     # Flip status before firing the PVE call, while still holding the row
     # lock from `for_update=True` above -- a concurrent double-click blocks
@@ -334,7 +344,7 @@ def execute_restore_plan(
         action="restore_plan_execution_started",
         target_id=plan.id,
         customer_id=plan.customer_id,
-        detail={"upid": upid},
+        detail={"upid": upid, **({"allow_identity_mismatch": True} if identity_override else {})},
     )
     db.commit()
     db.refresh(plan)
