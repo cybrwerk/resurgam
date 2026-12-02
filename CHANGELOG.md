@@ -4,7 +4,12 @@ Release notes for RESURGAM appliance releases. One `## <version>` section per re
 first -- `appliance/release/build-bundle.sh` copies the section for the version in `VERSION` into
 the signed update bundle, where the appliance's Updates page shows it before you apply it.
 
-## Unreleased
+## 0.3.3
+
+Change rate, change anomalies and a YARA malware scan on top of 0.3.2, plus fixes for PVE 9.3. Update
+from 0.3.2 in System Settings -> Updates (upload the bundle, or let the update source find it on
+GitHub). Then update the lab agent on the lab node (YARA scan, Disk Mounts and Windows file indexing
+fixes) and re-import the Zabbix template (revision 0.3-6).
 
 - **Change rate per workload** (ADR 0034): how much each VM, container and host changes per day,
   from PBS's own upload statistics in every backup's manifest. It shows both the changed data in the
@@ -68,13 +73,12 @@ the signed update bundle, where the appliance's Updates page shows it before you
   - A lab template build with a taken VMID failed with a PVE error instead of "VMID taken".
   - A Recovery Lab run of an application group with several members failed whenever one of the next
     VMIDs was taken, instead of skipping it.
-
-### Fixed
-
-- **File indexing of Windows VMs over the guest agent** (`guest_exec_live`, `guest_exec_ephemeral`):
-  on a Windows 10 guest (PVE 9.3, guest agent 108.0.2) the file scan never started. Launching it
-  timed out and the guest agent stopped answering until the VM was restarted. The scan script is now
-  sent to PowerShell base64-encoded (`-EncodedCommand`), which the agent launches at once.
+- **Fixed: file indexing of Windows VMs over the guest agent** (`guest_exec_live`,
+  `guest_exec_ephemeral`): on a Windows 10 guest (PVE 9.3, guest agent 108.0.2) the file scan never
+  started. Launching it timed out and the guest agent stopped answering until the VM was restarted.
+  The scan script is now sent to PowerShell base64-encoded (`-EncodedCommand`), which the agent
+  launches at once. Reading a large scan result back can still time out on Windows; `external_mount`
+  stays the recommended method.
 
 ## 0.3.2
 
