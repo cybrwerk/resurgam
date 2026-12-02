@@ -1,8 +1,17 @@
+import base64
 from datetime import UTC, datetime
 
 import pytest
 
 from resurgam_worker.lab_agent import file_index
+
+
+def _win_script(command: list[str]) -> str:
+    """The PowerShell script a Windows command carries, decoded from its
+    `-EncodedCommand` argument."""
+    assert command[:4] == ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand"]
+    return base64.b64decode(command[4]).decode("utf-16-le")
+
 
 # --- build_enumeration_command --------------------------------------------------
 
@@ -38,24 +47,24 @@ def test_build_enumeration_command_linux_chunks_output_via_split():
 def test_build_enumeration_command_windows_no_since():
     command = file_index.build_enumeration_command("win10")
     assert command[0] == "powershell.exe"
-    assert "Get-ChildItem" in command[-1]
-    assert "Where-Object" not in command[-1]
+    assert "Get-ChildItem" in _win_script(command)
+    assert "Where-Object" not in _win_script(command)
 
 
 def test_build_enumeration_command_windows_with_since():
     since = datetime(2026, 9, 1, tzinfo=UTC)
     command = file_index.build_enumeration_command("win11", since=since)
-    assert f"$since = {int(since.timestamp())}" in command[-1]
+    assert f"$since = {int(since.timestamp())}" in _win_script(command)
 
 
 def test_build_enumeration_command_windows_no_since_uses_null():
     command = file_index.build_enumeration_command("win10")
-    assert "$since = $null" in command[-1]
+    assert "$since = $null" in _win_script(command)
 
 
 def test_build_enumeration_command_windows_chunks_output():
     command = file_index.build_enumeration_command("win10")
-    script = command[-1]
+    script = _win_script(command)
     assert "$chunkPrefix" in script
     assert "NextChunk" in script
     assert "resurgam-index-manifest.txt" in script
@@ -116,12 +125,12 @@ def test_build_enumeration_command_linux_escapes_single_quote_in_pattern():
 
 def test_build_enumeration_command_windows_no_excludes_empty_array():
     command = file_index.build_enumeration_command("win10")
-    assert "$exclude = @();" in command[-1]
+    assert "$exclude = @();" in _win_script(command)
 
 
 def test_build_enumeration_command_windows_prunes_excluded_paths():
     command = file_index.build_enumeration_command("win10", exclude_patterns=[r"(^|/)Windows/WinSxS(/|$)"])
-    script = command[-1]
+    script = _win_script(command)
     assert "$exclude = @('(^|/)Windows/WinSxS(/|$)');" in script
     assert "Test-Excluded" in script
     # Excluded items must be skipped (and not recursed into) before
@@ -131,13 +140,13 @@ def test_build_enumeration_command_windows_prunes_excluded_paths():
 
 def test_build_enumeration_command_windows_escapes_single_quote_in_pattern():
     command = file_index.build_enumeration_command("win10", exclude_patterns=["it's/a/test"])
-    script = command[-1]
+    script = _win_script(command)
     assert "'it''s/a/test'" in script
 
 
 def test_build_enumeration_command_windows_multiple_patterns_comma_joined():
     command = file_index.build_enumeration_command("win10", exclude_patterns=["pat1", "pat2"])
-    assert "$exclude = @('pat1', 'pat2');" in command[-1]
+    assert "$exclude = @('pat1', 'pat2');" in _win_script(command)
 
 
 # --- manifest/chunk path helpers (2026-09-25 chunking rewrite) -----------------
@@ -186,7 +195,7 @@ def test_build_cleanup_command_linux():
 def test_build_cleanup_command_windows():
     command = file_index.build_cleanup_command("win10")
     assert command[0] == "powershell.exe"
-    script = command[-1]
+    script = _win_script(command)
     assert "Remove-Item" in script
     assert "resurgam-index-chunk-" in script
     assert "resurgam-index-manifest.txt" in script
@@ -204,8 +213,24 @@ def test_build_enumeration_command_no_longer_embeds_its_own_cleanup():
     """
     linux_script = file_index.build_enumeration_command("l26")[2]
     assert "rm -f" not in linux_script
-    windows_script = file_index.build_enumeration_command("win10")[-1]
+    windows_script = _win_script(file_index.build_enumeration_command("win10"))
     assert "Remove-Item" not in windows_script
+
+
+def test_windows_commands_are_sent_encoded():
+    """Found live on PVE 9.3: the plain `-Command` text of the enumeration
+    script made the Windows guest agent hang. Every Windows argument
+    must be plain ASCII without quotes, backticks, braces or backslashes."""
+    patterns = [r"(^|/)Windows/WinSxS(/|$)", "it's", r"(^|/)\$Recycle\.Bin(/|$)"]
+    for command in (
+        file_index.build_enumeration_command("win10", exclude_patterns=patterns),
+        file_index.build_cleanup_command("win11"),
+    ):
+        assert "-Command" not in command
+        for arg in command:
+            assert arg.isascii()
+            assert not set(arg) & set("\"'`{}$\\ ")
+        assert command[-1] == base64.b64encode(_win_script(command).encode("utf-16-le")).decode("ascii")
 
 
 # --- parse_linux_find_output ----------------------------------------------------

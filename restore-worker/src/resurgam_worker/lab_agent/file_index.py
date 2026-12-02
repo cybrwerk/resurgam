@@ -41,6 +41,7 @@ complete step (run via `pve_client.qm.guest_exec`, not
 
 from __future__ import annotations
 
+import base64
 from datetime import UTC, datetime
 
 _LINUX_CHUNK_PREFIX = "/tmp/resurgam-index-chunk-"
@@ -130,11 +131,31 @@ def build_cleanup_command(ostype: str) -> list[str]:
             f"Remove-Item -Path {_powershell_single_quote(_WINDOWS_MANIFEST_PATH)} -Force -ErrorAction SilentlyContinue; "
             f"Remove-Item -Path {_powershell_single_quote(_WINDOWS_LOCK_PATH)} -Recurse -Force -ErrorAction SilentlyContinue"
         )
-        return ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script]
+        return powershell_argv(script)
     if ostype.startswith(_LINUX_OSTYPE_PREFIX):
         script = f"rm -f {_LINUX_CHUNK_PREFIX}* {_LINUX_MANIFEST_PATH}; rmdir {_LINUX_LOCK_PATH} 2>/dev/null; true"
         return ["/bin/sh", "-c", script]
     raise UnsupportedOsTypeError(ostype)
+
+
+def powershell_argv(script: str) -> list[str]:
+    """The guest-exec argv that runs `script` in Windows PowerShell,
+    passed as `-EncodedCommand` (base64 of UTF-16LE), never as plain
+    `-Command` text.
+
+    Found live on PVE 9.3 (2026-12-02, Windows 10 guest, guest agent
+    108.0.2): launching the enumeration script as plain `-Command` text
+    made `guest-exec` time out, and the guest agent then stopped
+    answering until the VM was restarted. A short plain command worked,
+    and the identical script sent base64-encoded launched at once and
+    ran to completion. The encoded form only holds `[A-Za-z0-9+/=]`, so
+    no quote, backtick, brace or backslash in the script has to survive
+    the agent's own command-line quoting. It roughly triples the
+    length; the largest script stays far below Windows' 32,767-character
+    command-line limit.
+    """
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    return ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded]
 
 
 def _powershell_single_quote(value: str) -> str:
@@ -234,7 +255,7 @@ def build_enumeration_command(
             "$sw.Close(); "
             f"($chunkIndex + 1) | Out-File -Encoding ascii -NoNewline {_powershell_single_quote(_WINDOWS_MANIFEST_PATH)}"
         )
-        return ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script]
+        return powershell_argv(script)
 
     if ostype.startswith(_LINUX_OSTYPE_PREFIX):
         since_clause = ""

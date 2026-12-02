@@ -69,6 +69,13 @@ the signed update bundle, where the appliance's Updates page shows it before you
   - A Recovery Lab run of an application group with several members failed whenever one of the next
     VMIDs was taken, instead of skipping it.
 
+### Fixed
+
+- **File indexing of Windows VMs over the guest agent** (`guest_exec_live`, `guest_exec_ephemeral`):
+  on a Windows 10 guest (PVE 9.3, guest agent 108.0.2) the file scan never started. Launching it
+  timed out and the guest agent stopped answering until the VM was restarted. The scan script is now
+  sent to PowerShell base64-encoded (`-EncodedCommand`), which the agent launches at once.
+
 ## 0.3.2
 
 Monitoring, capacity and 3-2-1 on top of 0.3.1: a Zabbix template, a "full in N days" forecast, 3-2-1
