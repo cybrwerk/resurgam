@@ -99,6 +99,15 @@ class TokenLoginCredentials(BaseModel):
         description="Name of the token RESURGAM creates for that user (letters, digits, `.`, `-`, `_`). Fails "
         "with `token_exists` if the user already has a token with this name.",
     )
+    token_lifetime_days: int | None = Field(
+        default=None,
+        ge=1,
+        le=3650,
+        description="How many days the new token stays valid. Empty: as long as the PVE 9.3 datacenter token policy "
+        "allows (its `max-lifetime`, or 365 days if it only requires an expiry date), and no expiry where there is no "
+        "policy (PBS, PVE before 9.3). Refused with `token_lifetime_too_long` if longer than the policy's maximum. "
+        "RESURGAM stores the expiry date and warns 30 and 7 days before it.",
+    )
 
 
 TOKEN_ID_DESCRIPTION = (

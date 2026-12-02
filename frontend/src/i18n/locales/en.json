@@ -978,7 +978,8 @@
     "rotateTitle": "Rotate credential — {{owner}}",
     "rotateHint": "Enter the new API token for {{owner}}. The old value stops working immediately once saved.",
     "newValue": "New value",
-    "lastRotatedAt": "Last rotated"
+    "lastRotatedAt": "Last rotated",
+    "expiresHint": "The expiry date of the new token, if it has one. Every rotation replaces the stored date; empty = never expires or not known."
   },
   "integrations": {
     "title": "Integrations",
@@ -1484,14 +1485,18 @@
       "tokenIdDetails": "The token ID is the user, the realm and the token name joined with '!'. In the PBS web interface: Configuration > Access Control > API Token. It is listed there as the token's ID, e.g. resurgam@pbs!resurgam.",
       "tokenSecretDetails": "PBS shows the secret only once, in the dialog right after you click 'Add' under Configuration > Access Control > API Token. If you no longer have it, create a new token (or use 'Regenerate'). Paste only the secret here, not the whole token.",
       "credentialsIntro": "RESURGAM logs in to PBS once, creates a dedicated API token for this user and grants it the roles Audit, DatastoreAdmin and RemoteAdmin on /. Only the token is stored.",
-      "permissionsIntro": "RESURGAM's PBS token needs these privileges. Granting them on / with propagation covers all datastores and remotes. With an API token, its rights are limited to what its user has, so the user needs them too."
+      "permissionsIntro": "RESURGAM's PBS token needs these privileges. Granting them on / with propagation covers all datastores and remotes. With an API token, its rights are limited to what its user has, so the user needs them too.",
+      "tokenExpiresHint": "The expiry date set on this token in the PBS GUI. RESURGAM warns 30 and 7 days before. Empty = never expires.",
+      "tokenLifetimeHint": "Empty: the token never expires. With a value, RESURGAM warns 30 and 7 days before it expires."
     },
     "pve": {
       "tokenIdExample": "resurgam@pve!resurgam",
       "tokenIdDetails": "The token ID is the user, the realm and the token name joined with '!'. In the PVE web interface: Datacenter > Permissions > API Tokens. It is listed there as 'Token ID', e.g. resurgam@pve!resurgam.",
       "tokenSecretDetails": "PVE shows the secret only once, in the dialog right after you click 'Add' under Datacenter > Permissions > API Tokens. If you no longer have it, create a new token. Paste only the secret here, not the whole token.",
       "credentialsIntro": "RESURGAM logs in to PVE once, creates a dedicated, privilege-separated API token for this user, creates (or updates) the role RESURGAM with exactly the required privileges and grants it to the token on /. Only the token is stored.",
-      "permissionsIntro": "RESURGAM's PVE token needs these privileges. Granting them on / with propagation covers all nodes, VMs, storages, SDN and pools. With privilege separation a token's rights are limited to what its user has, so the user needs them too (unless it is root@pam)."
+      "permissionsIntro": "RESURGAM's PVE token needs these privileges. Granting them on / with propagation covers all nodes, VMs, storages, SDN and pools. With privilege separation a token's rights are limited to what its user has, so the user needs them too (unless it is root@pam).",
+      "tokenExpiresHint": "The expiry date set on this token in the PVE GUI. RESURGAM warns 30 and 7 days before. Empty = never expires.",
+      "tokenLifetimeHint": "Empty: as long as the PVE 9.3 datacenter token policy allows (its maximum lifetime, or 365 days if it only requires an expiry date), and no expiry without a policy. RESURGAM warns 30 and 7 days before the token expires."
     },
     "privilegeReasons": {
       "pbs": {
@@ -1527,7 +1532,18 @@
       }
     },
     "secretMissing": "Secret missing",
-    "secretMissingHint": "Imported from a configuration backup: the token ID is known, the token secret still has to be entered under Edit."
+    "secretMissingHint": "Imported from a configuration backup: the token ID is known, the token secret still has to be entered under Edit.",
+    "tokenExpiry": "Token expires",
+    "tokenExpiresOn": "Token expires on",
+    "tokenNeverExpires": "Never (or not known)",
+    "tokenValidUntil": "Valid until {{date}}",
+    "tokenExpired": "Token expired {{date}}",
+    "tokenExpiresIn_one": "Token expires in {{count}} day ({{date}})",
+    "tokenExpiresIn_other": "Token expires in {{count}} days ({{date}})",
+    "tokenLifetime": "Token lifetime (days)",
+    "tokenLifetimePlaceholder": "As the token policy allows",
+    "deleteReplacedToken": "Delete the replaced token {{token}} on the server once the new one works (only if it belongs to the same user; leave off if it is used elsewhere)",
+    "renewToken": "Renew token"
   },
   "labSetup": {
     "title": "Set up lab compute: {{name}}",

@@ -42,6 +42,12 @@ class PbsInstanceCreateRequest(BaseModel):
     )
     token_id: str | None = Field(default=None, description=_PBS_TOKEN_ID_DESCRIPTION)
     token_secret: str | None = Field(default=None, description=TOKEN_SECRET_DESCRIPTION)
+    token_expires_at: datetime | None = Field(
+        default=None,
+        description="When the API token given as `token_id` + `token_secret` expires (the date set in the PBS GUI), "
+        "so RESURGAM can warn 30 and 7 days before. Empty = never expires. Ignored with `credentials`: RESURGAM then "
+        "records the expiry of the token it creates.",
+    )
     credentials: TokenLoginCredentials | None = Field(
         default=None,
         description="Credentials mode instead of a token: RESURGAM creates and stores its own token, the "
@@ -94,8 +100,21 @@ class PbsInstanceUpdateRequest(BaseModel):
     token_secret: str | None = Field(
         default=None, description=TOKEN_SECRET_DESCRIPTION + " Omit (or leave blank) to keep the stored one."
     )
+    token_expires_at: datetime | None = Field(
+        default=None,
+        description="When the stored API token expires (the date set in the PBS GUI); send null to say it never "
+        "expires. Omit to keep the stored date -- except when a new token is given as `token_id` / `token_secret` "
+        "without this field: the date is then cleared (unknown). Ignored with `credentials`: RESURGAM records the "
+        "expiry of the token it creates.",
+    )
     credentials: TokenLoginCredentials | None = Field(
         default=None, description="Let RESURGAM create a new token with these credentials (replaces the stored one)."
+    )
+    delete_replaced_token: bool = Field(
+        default=False,
+        description="With `credentials` (renewing the token): after the new token works, delete the token it replaces "
+        "on the PBS server, if that token belongs to the same user and has another name. Leave false if the old "
+        "token is also used elsewhere. The audit entry records whether the delete succeeded.",
     )
     api_token: str | None = Field(
         default=None,
@@ -130,6 +149,12 @@ class PbsInstanceOut(BaseModel):
         default=None,
         description="ID of the stored API token (`user@realm!tokenname`), derived from the stored token. Not "
         "secret; the secret itself is never returned.",
+    )
+    api_token_expires_at: datetime | None = Field(
+        default=None,
+        description="When the stored API token expires: recorded when RESURGAM created the token, or entered for a "
+        "token created by hand. Null = never expires or not known (a privilege-separated token cannot read its own "
+        "expiry from the server). Alarms `api_token_expiring_*` start 30 days before.",
     )
     token_secret_set: bool = Field(
         default=True,

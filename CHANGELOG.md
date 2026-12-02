@@ -4,6 +4,24 @@ Release notes for RESURGAM appliance releases. One `## <version>` section per re
 first -- `appliance/release/build-bundle.sh` copies the section for the version in `VERSION` into
 the signed update bundle, where the appliance's Updates page shows it before you apply it.
 
+## Unreleased
+
+- **API token expiry and the PVE 9.3 token policy** (ADR 0037): PVE 9.3 can require API tokens to expire
+  (datacenter "API token policy"). Under such a policy, "Let RESURGAM create its own token" failed ("the
+  datacenter token policy requires an expiration date").
+  - RESURGAM now reads the policy and creates a compliant token: the maximum lifetime, 365 days if only
+    an expiry is required, or the lifetime you enter ("Token lifetime (days)"; refused if longer than the
+    policy allows). PBS tokens can get a lifetime too.
+  - For a token created by hand, enter its expiry date ("Token expires on"; also when rotating it under
+    Administration → Credentials).
+  - Alarms 30 and 7 days before a token expires and once it has expired (Dashboard, alert mailer), a
+    badge in the PVE cluster and PBS instance lists, and "token_expired" in the connection check.
+  - "Renew token" creates a new token under a dated name and deletes the old one.
+  - Zabbix: expired and soon-expiring tokens with triggers (template revision 0.3-7; re-import it).
+  - API: `token_lifetime_days` in `credentials`, `token_expires_at` and `delete_replaced_token` on PVE
+    cluster / PBS instance create and update, `api_token_expires_at` in their responses, `expires_at` on
+    `/credentials`, `GET /zabbix/api-tokens`, alarm types `api_token_*`. Migration 0080.
+
 ## 0.3.3
 
 Change rate, change anomalies and a YARA malware scan on top of 0.3.2, plus fixes for PVE 9.3. Update

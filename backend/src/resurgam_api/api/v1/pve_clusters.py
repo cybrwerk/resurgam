@@ -143,6 +143,7 @@ def _to_out(db: Session, cluster: PveCluster, settings: Settings) -> PveClusterO
         tls_fingerprint_sha256=cluster.tls_fingerprint_sha256,
         token_id=stored_token_id(db, settings, cluster.api_token_secret_ref_id),
         token_secret_set=stored_token_secret_set(db, settings, cluster.api_token_secret_ref_id),
+        api_token_expires_at=cluster.api_token_expires_at,
         allowed_target_storages=cluster.allowed_target_storages,
         restore_network_rules=cluster.restore_network_rules,
         require_restore_approval=cluster.require_restore_approval,
@@ -265,9 +266,12 @@ def create_pve_cluster(
 
     if body.credentials is not None:
         trust = TrustConfig(trust_mode=body.tls_trust_mode, fingerprint_sha256=body.tls_fingerprint_sha256)
-        token = provision("pve", body.host, body.port, trust, body.credentials, settings)
+        provisioned = provision("pve", body.host, body.port, trust, body.credentials, settings)
+        token = provisioned.stored_token
+        token_expires_at = provisioned.expires_at
     else:
         token = body.stored_token()
+        token_expires_at = body.token_expires_at
     provider = LocalEncryptedSecretsProvider(db, settings.secrets_local_encryption_key)
     provider.store(reference_key, token)
 
@@ -278,6 +282,7 @@ def create_pve_cluster(
         tls_trust_mode=body.tls_trust_mode.value,
         tls_fingerprint_sha256=body.tls_fingerprint_sha256,
         api_token_secret_ref_id=secret_ref.id,
+        api_token_expires_at=token_expires_at,
         allowed_target_storages=body.allowed_target_storages,
         restore_network_rules=body.restore_network_rules,
         require_restore_approval=body.require_restore_approval,
@@ -474,7 +479,20 @@ def update_pve_cluster(
 
     if body.credentials is not None:
         trust = TrustConfig(trust_mode=new_trust_mode, fingerprint_sha256=new_fingerprint)
-        new_token = provision("pve", new_host, new_port, trust, body.credentials, settings)
+        provisioned = provision(
+            "pve",
+            new_host,
+            new_port,
+            trust,
+            body.credentials,
+            settings,
+            replace_token_id=(
+                stored_token_id(db, settings, cluster.api_token_secret_ref_id) if body.delete_replaced_token else None
+            ),
+        )
+        new_token = provisioned.stored_token
+        cluster.api_token_expires_at = provisioned.expires_at
+        replaced_token_deleted = provisioned.replaced_token_deleted
     else:
         new_token = updated_token(
             "pve",
@@ -483,6 +501,11 @@ def update_pve_cluster(
             token_secret=body.token_secret,
             api_token=body.api_token,
         )
+        if "token_expires_at" in body.model_fields_set:
+            cluster.api_token_expires_at = body.token_expires_at
+        elif new_token is not None:
+            cluster.api_token_expires_at = None  # a new hand-made token: expiry unknown until entered
+        replaced_token_deleted = False
     if new_token is not None:
         secret_ref = db.get(SecretReference, cluster.api_token_secret_ref_id)
         provider = LocalEncryptedSecretsProvider(db, settings.secrets_local_encryption_key)
@@ -510,6 +533,8 @@ def update_pve_cluster(
             "port": new_port,
             "api_token_rotated": new_token is not None,
             "token_mode": "credentials" if body.credentials is not None else "token",
+            "api_token_expires_at": cluster.api_token_expires_at.isoformat() if cluster.api_token_expires_at else None,
+            "replaced_token_deleted": replaced_token_deleted,
         },
     )
     db.commit()
@@ -535,7 +560,14 @@ def test_pve_cluster_connection(
     """
     cluster = _get_cluster_or_404(db, cluster_id)
     trust, token = _cluster_trust_and_token(db, settings, cluster)
-    result = check_pve_health(cluster.host, cluster.port, trust, token, timeout=settings.connectivity_timeout_seconds)
+    result = check_pve_health(
+        cluster.host,
+        cluster.port,
+        trust,
+        token,
+        timeout=settings.connectivity_timeout_seconds,
+        token_expires_at=cluster.api_token_expires_at,
+    )
     apply_health_result(cluster, result)
 
     _record_audit(

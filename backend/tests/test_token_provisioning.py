@@ -5,7 +5,13 @@ import pytest
 
 from resurgam_api.connectivity.models import TrustConfig
 from resurgam_api.connectivity.required_privileges import PBS_ROLES, PVE_REQUIRED_PRIVILEGES
-from resurgam_api.connectivity.token_provisioning import TokenProvisioningError, provision_token
+from resurgam_api.connectivity.token_provisioning import (
+    TokenPolicy,
+    TokenProvisioningError,
+    choose_expiry,
+    parse_token_policy,
+    provision_token,
+)
 from resurgam_api.models.pbs import TlsTrustMode
 from tests.proxmox_fakes import FakeProxmox, FakeResponse
 
@@ -203,3 +209,122 @@ def test_invalid_input_rejected_before_any_call(monkeypatch, username, token_nam
         provision_token("pve", "pve.example", 8006, CA, username, PASSWORD, token_name)
     assert exc.value.code == "invalid_input"
     assert fake.calls == []
+
+
+# --- PVE 9.3 datacenter token policy ----------------------------------------
+
+OPTIONS = ("GET", "/api2/json/cluster/options")
+NOW = 1_800_000_000.0
+DAY = 86400
+
+
+@pytest.mark.parametrize(
+    ("raw", "require", "max_lifetime"),
+    [
+        (None, False, None),
+        ({}, False, None),
+        ({"require-expiry": 1}, True, None),
+        ({"max-lifetime": 7776000}, False, 7776000),
+        ("require-expiry=1,max-lifetime=86400", True, 86400),
+        ({"max-lifetime": "x"}, False, None),
+        ({"max-lifetime": 0}, False, None),
+    ],
+)
+def test_parse_token_policy(raw, require, max_lifetime):
+    policy = parse_token_policy(raw)
+    assert policy.require_expiry is require
+    assert policy.max_lifetime_seconds == max_lifetime
+
+
+def test_choose_expiry():
+    assert choose_expiry(TokenPolicy(), None, NOW) == 0
+    assert choose_expiry(TokenPolicy(), 10, NOW) == int(NOW) + 10 * DAY
+    assert choose_expiry(TokenPolicy(require_expiry=True), None, NOW) == int(NOW) + 365 * DAY
+    # The maximum lifetime, minus a margin for PVE's own clock (an hour, at most a tenth).
+    assert choose_expiry(TokenPolicy(max_lifetime_seconds=90 * DAY), None, NOW) == int(NOW) + 90 * DAY - 3600
+    assert choose_expiry(TokenPolicy(max_lifetime_seconds=3600), None, NOW) == int(NOW) + 3600 - 360
+    assert choose_expiry(TokenPolicy(max_lifetime_seconds=90 * DAY), 30, NOW) == int(NOW) + 30 * DAY
+    with pytest.raises(TokenProvisioningError) as exc:
+        choose_expiry(TokenPolicy(max_lifetime_seconds=90 * DAY), 91, NOW)
+    assert exc.value.code == "token_lifetime_too_long"
+    assert "90 days" in exc.value.message
+
+
+def test_pve_without_policy_creates_a_token_that_never_expires(monkeypatch):
+    fake = FakeProxmox(routes=_pve_routes()).install(monkeypatch)
+    result = provision_token("pve", "pve.example", 8006, CA, "root@pam", PASSWORD, "resurgam")
+    assert fake.called("POST", TOKEN)[0][3]["expire"] == "0"
+    assert result.expires_at is None
+
+
+def test_pve_policy_max_lifetime_sets_a_compliant_expiry(monkeypatch):
+    routes = _pve_routes({OPTIONS: FakeResponse({"data": {"token-policy": {"max-lifetime": 90 * DAY}}})})
+    fake = FakeProxmox(routes=routes).install(monkeypatch)
+    monkeypatch.setattr("resurgam_api.connectivity.token_provisioning.time.time", lambda: NOW)
+    result = provision_token("pve", "pve.example", 8006, CA, "root@pam", PASSWORD, "resurgam")
+    expire = int(fake.called("POST", TOKEN)[0][3]["expire"])
+    assert expire == int(NOW) + 90 * DAY - 3600
+    assert int(result.expires_at.timestamp()) == expire
+    assert fake.called("POST", TOKEN)[0][3]["privsep"] == "1"
+
+
+def test_pve_operator_lifetime_too_long_creates_nothing(monkeypatch):
+    routes = _pve_routes({OPTIONS: FakeResponse({"data": {"token-policy": {"max-lifetime": 30 * DAY}}})})
+    fake = FakeProxmox(routes=routes).install(monkeypatch)
+    with pytest.raises(TokenProvisioningError) as exc:
+        provision_token("pve", "pve.example", 8006, CA, "root@pam", PASSWORD, "resurgam", lifetime_days=60)
+    assert exc.value.code == "token_lifetime_too_long"
+    assert exc.value.status_code == 422
+    assert fake.called("POST", TOKEN) == []
+
+
+def test_pve_policy_refusal_is_reported_as_such(monkeypatch):
+    routes = _pve_routes(
+        {("POST", TOKEN): FakeResponse(None, 500, "the datacenter token policy requires privilege separation")}
+    )
+    FakeProxmox(routes=routes).install(monkeypatch)
+    with pytest.raises(TokenProvisioningError) as exc:
+        provision_token("pve", "pve.example", 8006, CA, "root@pam", PASSWORD, "resurgam")
+    assert exc.value.code == "token_policy_refused"
+
+
+def test_pbs_sends_the_operator_lifetime_and_never_reads_a_policy(monkeypatch):
+    fake = FakeProxmox(routes=_pbs_routes()).install(monkeypatch)
+    monkeypatch.setattr("resurgam_api.connectivity.token_provisioning.time.time", lambda: NOW)
+    result = provision_token("pbs", "pbs.example", 8007, CA, "root@pam", PASSWORD, "resurgam", lifetime_days=30)
+    assert fake.called("POST", TOKEN)[0][3]["expire"] == str(int(NOW) + 30 * DAY)
+    assert fake.called(*OPTIONS) == []
+    assert result.expires_at is not None
+
+
+def test_renewal_deletes_the_replaced_token_of_the_same_user(monkeypatch):
+    new = "/api2/json/access/users/root@pam/token/resurgam-2"
+    routes = _pve_routes(
+        {
+            ("GET", new): FakeResponse(None, 500, "no such token"),
+            ("POST", new): FakeResponse({"data": {"full-tokenid": "root@pam!resurgam-2", "value": SECRET}}),
+            ("DELETE", TOKEN): FakeResponse({"data": None}),
+        }
+    )
+    fake = FakeProxmox(routes=routes).install(monkeypatch)
+    result = provision_token(
+        "pve", "pve.example", 8006, CA, "root@pam", PASSWORD, "resurgam-2", replace_token_id="root@pam!resurgam"
+    )
+    assert result.token_id == "root@pam!resurgam-2"
+    assert result.replaced_token_deleted is True
+    assert len(fake.called("DELETE", TOKEN)) == 1
+
+
+@pytest.mark.parametrize("old", ["other@pve!resurgam", "root@pam!resurgam-2", "no-bang"])
+def test_renewal_never_deletes_another_users_or_the_new_token(monkeypatch, old):
+    new = "/api2/json/access/users/root@pam/token/resurgam-2"
+    routes = _pve_routes(
+        {
+            ("GET", new): FakeResponse(None, 500, "no such token"),
+            ("POST", new): FakeResponse({"data": {"full-tokenid": "root@pam!resurgam-2", "value": SECRET}}),
+        }
+    )
+    fake = FakeProxmox(routes=routes).install(monkeypatch)
+    result = provision_token("pve", "pve.example", 8006, CA, "root@pam", PASSWORD, "resurgam-2", replace_token_id=old)
+    assert result.replaced_token_deleted is False
+    assert [c for c in fake.calls if c[0] == "DELETE"] == []

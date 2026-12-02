@@ -1018,10 +1018,10 @@ export const complianceAttestationsApi = {
 
 export const credentialsApi = {
   list: () => apiRequest<CredentialOut[]>("/credentials"),
-  rotate: (secretReferenceId: string, newValue: string) =>
+  rotate: (secretReferenceId: string, newValue: string, expiresAt: string | null = null) =>
     apiRequest<CredentialOut>(`/credentials/${secretReferenceId}/rotate`, {
       method: "POST",
-      body: { new_value: newValue },
+      body: { new_value: newValue, expires_at: expiresAt },
     }),
 };
 

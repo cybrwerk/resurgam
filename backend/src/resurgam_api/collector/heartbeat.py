@@ -101,7 +101,12 @@ def heartbeat_pbs_instance(db: Session, settings: Settings, instance: PbsInstanc
     only; the caller commits."""
     token = _token_for(db, settings, instance.api_token_secret_ref_id)
     result = check_pbs_health(
-        instance.host, instance.port, _trust(instance), token, timeout=settings.connectivity_timeout_seconds
+        instance.host,
+        instance.port,
+        _trust(instance),
+        token,
+        timeout=settings.connectivity_timeout_seconds,
+        token_expires_at=instance.api_token_expires_at,
     )
     apply_health_result(instance, result)
     db.flush()
@@ -113,7 +118,12 @@ def heartbeat_pve_cluster(db: Session, settings: Settings, cluster: PveCluster) 
     result on it -- same columns and semantics as `heartbeat_pbs_instance`."""
     token = _token_for(db, settings, cluster.api_token_secret_ref_id)
     result = check_pve_health(
-        cluster.host, cluster.port, _trust(cluster), token, timeout=settings.connectivity_timeout_seconds
+        cluster.host,
+        cluster.port,
+        _trust(cluster),
+        token,
+        timeout=settings.connectivity_timeout_seconds,
+        token_expires_at=cluster.api_token_expires_at,
     )
     apply_health_result(cluster, result)
     db.flush()

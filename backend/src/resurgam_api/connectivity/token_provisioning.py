@@ -29,10 +29,21 @@ pve-docs/api-viewer/apidoc.js and pbs docs/api-viewer/apidoc.js, 2026-10-06):
   Permissions.Modify).
 - On failure after the token was created, the token is deleted again
   (`DELETE /access/users/{userid}/token/{tokenid}`) so no orphan remains.
+- PVE 9.3 datacenter token policy (`datacenter.cfg` `token-policy`, read on a
+  9.3.1 node: `PVE::DataCenterConfig`, `PVE::AccessControl::assert_token_policy`):
+  `GET /cluster/options` returns `token-policy` to every user. With
+  `require-expiry` or `max-lifetime` PVE refuses a token without expiry date
+  ("the datacenter token policy requires an expiration date") and one that
+  outlives `max-lifetime`. RESURGAM reads the policy first and sets a
+  compliant `expire` (epoch seconds); `require-privilege-separation` is met
+  anyway (`privsep=1`). PBS has no such policy; `expire` is sent there only
+  when the operator asked for a lifetime.
 """
 
 import ssl
+import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from urllib.parse import quote
 
 import httpx
@@ -62,7 +73,7 @@ class TokenProvisioningError(Exception):
     (never containing the password) and the HTTP status the RESURGAM API
     should answer with. Codes: invalid_input, unreachable, tls_mismatch,
     credentials_rejected, tfa_required, token_exists, permission_denied,
-    provisioning_failed."""
+    provisioning_failed, token_lifetime_too_long, token_policy_refused."""
 
     def __init__(self, code: str, message: str, status_code: int = 400) -> None:
         super().__init__(message)
@@ -76,6 +87,104 @@ class ProvisionedToken:
     token_id: str  # user@realm!tokenname
     stored_token: str  # combined string with the product's separator
     granted: tuple[str, ...]  # roles granted at '/'
+    expires_at: datetime | None = None  # None = never expires
+    replaced_token_deleted: bool = False  # the token it replaces was deleted on the server
+
+
+@dataclass(frozen=True)
+class TokenPolicy:
+    """The parts of a PVE 9.3 datacenter `token-policy` that decide a new
+    token's expiry date."""
+
+    require_expiry: bool = False
+    max_lifetime_seconds: int | None = None
+
+    @property
+    def expiry_required(self) -> bool:
+        # PVE: "'max-lifetime' ... Implies 'require-expiry'".
+        return self.require_expiry or self.max_lifetime_seconds is not None
+
+
+# Used when the policy requires an expiry date but sets no maximum lifetime
+# and the operator chose none.
+DEFAULT_REQUIRED_LIFETIME_DAYS = 365
+_DAY = 86400
+
+
+def _flag(value: object) -> bool:
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def parse_token_policy(raw: object) -> TokenPolicy:
+    """`token-policy` from `GET /cluster/options`: an object on PVE 9.3
+    (`{"require-expiry": 1, "max-lifetime": 7776000}`), parsed defensively
+    from a property string (`require-expiry=1,max-lifetime=...`) too. Missing
+    or unreadable means no policy."""
+    if isinstance(raw, str):
+        parsed: dict = {}
+        for part in raw.split(","):
+            key, _, value = part.partition("=")
+            if key.strip():
+                parsed[key.strip()] = value.strip()
+        raw = parsed
+    if not isinstance(raw, dict):
+        return TokenPolicy()
+    max_lifetime: int | None = None
+    try:
+        if raw.get("max-lifetime") not in (None, ""):
+            max_lifetime = int(raw["max-lifetime"])
+    except (TypeError, ValueError):
+        max_lifetime = None
+    if max_lifetime is not None and max_lifetime < 1:
+        max_lifetime = None
+    return TokenPolicy(require_expiry=_flag(raw.get("require-expiry", 0)), max_lifetime_seconds=max_lifetime)
+
+
+def choose_expiry(policy: TokenPolicy, lifetime_days: int | None, now: float) -> int:
+    """Expiry date (epoch seconds) for a new token, 0 = never.
+
+    - The operator's `lifetime_days`, if given; refused if it exceeds the
+      policy's maximum lifetime.
+    - Otherwise the maximum lifetime, minus a safety margin (PVE compares with
+      its own clock: up to an hour, at most a tenth of the lifetime).
+    - Otherwise, if the policy only requires *some* expiry date, 365 days.
+    - Otherwise never."""
+    max_lifetime = policy.max_lifetime_seconds
+    if lifetime_days is not None:
+        if max_lifetime is not None and lifetime_days * _DAY > max_lifetime:
+            raise TokenProvisioningError(
+                "token_lifetime_too_long",
+                f"The PVE datacenter token policy allows tokens for at most {_describe_seconds(max_lifetime)}; "
+                f"{lifetime_days} days is longer. Choose a shorter lifetime or leave it empty to use the maximum.",
+                422,
+            )
+        return int(now) + lifetime_days * _DAY
+    if max_lifetime is not None:
+        return int(now) + max_lifetime - min(3600, max_lifetime // 10)
+    if policy.require_expiry:
+        return int(now) + DEFAULT_REQUIRED_LIFETIME_DAYS * _DAY
+    return 0
+
+
+def _describe_seconds(seconds: int) -> str:
+    if seconds % _DAY == 0:
+        days = seconds // _DAY
+        return f"{days} day" if days == 1 else f"{days} days"
+    hours = seconds / 3600
+    return f"{hours:g} hours"
+
+
+def _read_pve_token_policy(session: "_Session") -> TokenPolicy:
+    """Never fails provisioning: before 9.3, or if the read is refused, there
+    is no policy RESURGAM could honour, and PVE itself still enforces one."""
+    response = session.request("GET", "/cluster/options")
+    if response.status_code != 200:
+        return TokenPolicy()
+    try:
+        data = response.json().get("data") or {}
+    except (ValueError, AttributeError):
+        return TokenPolicy()
+    return parse_token_policy(data.get("token-policy") if isinstance(data, dict) else None)
 
 
 _PRODUCT_NAME = {"pbs": "PBS", "pve": "PVE"}
@@ -211,7 +320,7 @@ def _validate(product: Product, username: str, password: str, token_name: str) -
         )
 
 
-def _create_token(session: _Session, username: str, token_name: str) -> tuple[str, str]:
+def _create_token(session: _Session, username: str, token_name: str, expire: int) -> tuple[str, str]:
     name = _PRODUCT_NAME[session.product]
     path = _token_path(username, token_name)
     existing = session.request("GET", path)
@@ -223,9 +332,9 @@ def _create_token(session: _Session, username: str, token_name: str) -> tuple[st
             f"{name} GUI first.",
             409,
         )
-    data = {"comment": TOKEN_COMMENT}
+    data = {"comment": TOKEN_COMMENT, "expire": str(expire)}
     if session.product == "pve":
-        data.update({"privsep": "1", "expire": "0"})
+        data["privsep"] = "1"
     response = session.request("POST", path, data=data)
     if response.status_code == 403:
         raise TokenProvisioningError(
@@ -233,6 +342,12 @@ def _create_token(session: _Session, username: str, token_name: str) -> tuple[st
         )
     if response.status_code != 200:
         text = _error_text(response)
+        if "token policy" in text.lower():
+            raise TokenProvisioningError(
+                "token_policy_refused",
+                f"{name} refused the token because of its datacenter token policy: {text}",
+                422,
+            )
         if "exist" in text.lower():
             raise TokenProvisioningError(
                 "token_exists",
@@ -317,10 +432,18 @@ def provision_token(
     password: str,
     token_name: str,
     timeout: float = 10.0,
+    *,
+    lifetime_days: int | None = None,
+    replace_token_id: str | None = None,
 ) -> ProvisionedToken:
     """Run the whole credentials flow for `product` ("pbs" or "pve").
     Raises `TokenProvisioningError` on any failure; on success the returned
-    `stored_token` is ready for the secrets provider."""
+    `stored_token` is ready for the secrets provider.
+
+    `lifetime_days`: expiry of the new token (None = what the PVE token policy
+    requires, else never). `replace_token_id`: the token this one replaces
+    (renewal); deleted on the server after the new one works, if it belongs to
+    the same user and has another name. A failed delete is not an error."""
     username = username.strip()
     token_name = token_name.strip()
     _validate(product, username, password, token_name)
@@ -328,7 +451,9 @@ def provision_token(
     session = _Session(product, host, port, verify, timeout)
     _login(session, username, password)
     del password  # not needed beyond the ticket call
-    token_id, secret = _create_token(session, username, token_name)
+    policy = _read_pve_token_policy(session) if product == "pve" else TokenPolicy()
+    expire = choose_expiry(policy, lifetime_days, time.time())
+    token_id, secret = _create_token(session, username, token_name, expire)
     try:
         granted = (
             _grant_pve(session, username, token_id) if product == "pve" else _grant_pbs(session, username, token_id)
@@ -336,4 +461,18 @@ def provision_token(
     except TokenProvisioningError:
         _delete_token_quietly(session, username, token_name)
         raise
-    return ProvisionedToken(token_id=token_id, stored_token=assemble(token_id, secret, product), granted=granted)
+    replaced = False
+    if replace_token_id and "!" in replace_token_id:
+        old_user, _, old_name = replace_token_id.partition("!")
+        if old_user == username and old_name and old_name != token_name:
+            try:
+                replaced = session.request("DELETE", _token_path(username, old_name)).status_code == 200
+            except TokenProvisioningError:
+                replaced = False
+    return ProvisionedToken(
+        token_id=token_id,
+        stored_token=assemble(token_id, secret, product),
+        granted=granted,
+        expires_at=datetime.fromtimestamp(expire, UTC) if expire else None,
+        replaced_token_deleted=replaced,
+    )
