@@ -57,6 +57,7 @@ from resurgam_api.instant_recovery.lifecycle import advance as advance_instant_r
 from resurgam_api.models.application_group import ApplicationGroup
 from resurgam_api.models.audit import AuditEvent
 from resurgam_api.models.restore_test import RestoreTestPlan, RestoreTestPlanStatus
+from resurgam_api.yara import scans as yara_scans
 
 logger = logging.getLogger("resurgam_api.worker.recovery_lab_scheduler")
 
@@ -197,11 +198,33 @@ def _sweep_disk_mounts(db: Session) -> None:
         logger.exception("recovery lab scheduler: disk mount sweep failed")
 
 
+_YARA_AUTO_QUEUE_INTERVAL_SECONDS = 300
+
+
+def _tick_yara(db: Session, state: dict) -> None:
+    """YARA scans (ADR 0036 §4/§6) ride on this loop too: every tick the sweep
+    (stalled and stale scans), every 5 minutes the automatic queueing (change
+    anomalies, scheduled workloads)."""
+    try:
+        for scan_id, action in yara_scans.sweep(db):
+            logger.info("recovery lab scheduler: yara scan %s -> %s", scan_id, action)
+        now = time.monotonic()
+        if now - state.get("last_auto_queue", -_YARA_AUTO_QUEUE_INTERVAL_SECONDS) >= _YARA_AUTO_QUEUE_INTERVAL_SECONDS:
+            state["last_auto_queue"] = now
+            for scan in yara_scans.auto_queue(db):
+                logger.info("recovery lab scheduler: queued yara scan %s (%s)", scan.id, scan.trigger)
+        db.commit()
+    except Exception:  # never let YARA take the lab scheduler down
+        db.rollback()
+        logger.exception("recovery lab scheduler: yara tick failed")
+
+
 def run_forever() -> None:
     logging.basicConfig(level=logging.INFO)
     settings = get_settings()
     session_factory = get_session_factory()
     logger.info("recovery lab scheduler starting (tick %ds)", _TICK_SECONDS)
+    yara_state: dict = {}
 
     while True:
         with session_factory() as db:
@@ -217,6 +240,7 @@ def run_forever() -> None:
 
             _sweep_disk_mounts(db)
             _advance_instant_recoveries(db, settings)
+            _tick_yara(db, yara_state)
 
         time.sleep(_TICK_SECONDS)
 

@@ -85,20 +85,27 @@ def mapped_drive_value(device: str, serial: str) -> str:
     return f"{device},ro=1,serial={serial},backup=0"
 
 
-def helper_options(claim: DiskMountClaim, snippet_volume: str, devices: dict[str, str]) -> dict[str, str]:
-    """`qm set` options for the clone: network, cloud-init, tags, and one
-    read-only drive per mapped disk. The template's boot order (`scsi0`) is left
-    alone, so the helper never tries to boot a backup disk."""
-    options = {
+def helper_options(claim: DiskMountClaim, snippet_volume: str) -> dict[str, str]:
+    """`qm set` options for the clone before it boots: network, cloud-init, tags.
+    No backup disk yet: see `disk_options`."""
+    return {
         "net0": claim.net0,
         "ipconfig0": claim.ipconfig0,
         "cicustom": f"user={snippet_volume}",
         "tags": HELPER_TAG,
         "agent": "enabled=1",
+        "hotplug": "network,disk,usb",
     }
-    for disk in claim.disks:
-        options[disk.slot] = mapped_drive_value(devices[disk.archive], disk.serial)
-    return options
+
+
+def disk_options(claim: DiskMountClaim, devices: dict[str, str]) -> dict[str, str]:
+    """One read-only drive per mapped disk, hot-plugged only once the helper has
+    booted. Found live 2026-12-01: a backup of a VM made from the same cloud image
+    as the helper carries the same root PARTUUID, and with its disk attached at
+    boot the kernel mounted the backup's read-only partition as the helper's own
+    root (`root=PARTUUID=...` takes the first match). Once the guest agent
+    answers, the helper's root is mounted, so the copies cannot be taken any more."""
+    return {disk.slot: mapped_drive_value(devices[disk.archive], disk.serial) for disk in claim.disks}
 
 
 def helper_description(claim: DiskMountClaim) -> str:
@@ -276,9 +283,10 @@ def provision(
         with open(snippet_path, "w", encoding="utf-8") as fh:
             fh.write(claim.user_data)
 
-        set_vm_options(vmid, helper_options(claim, snippet_volume, devices))
+        set_vm_options(vmid, helper_options(claim, snippet_volume))
         start_vm(vmid)
         wait_for_guest_agent(vmid, timeout_seconds=config.disk_mount_ready_timeout_seconds)
+        set_vm_options(vmid, disk_options(claim, devices))
         result = wait_for_helper_result(
             vmid, timeout_seconds=config.disk_mount_ready_timeout_seconds, sleep=sleep, monotonic=monotonic
         )

@@ -53,6 +53,21 @@ RUN dpkg-buildpackage -us -uc -b \
     && python3 /build/lab_artifacts_manifest.py /artifacts /build/VERSION
 
 # Debian 13 (trixie) base, matching the appliance's own OS target.
+# YARA-X (ADR 0036): the `yr` engine the API uses to compile-check rule sets
+# and hands to the lab agent for its scan helper VMs. A pinned release with a
+# pinned SHA-256 (GitHub's asset digest), so every image -- and every signed
+# update bundle carrying it -- ships exactly this binary. BSD-3-Clause.
+FROM debian:trixie AS yara-x
+ARG YARA_X_VERSION=1.25.0
+ARG YARA_X_SHA256=d41f47bf8f22fd68c70ca4d72c1d26276a81b247b23afb48acc19944ac2a3cd8
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -fsSL -o /tmp/yara-x.tar.gz \
+       "https://github.com/VirusTotal/yara-x/releases/download/v${YARA_X_VERSION}/yara-x-v${YARA_X_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
+    && echo "${YARA_X_SHA256}  /tmp/yara-x.tar.gz" | sha256sum -c - \
+    && mkdir -p /yara-x && tar --no-same-owner -xzf /tmp/yara-x.tar.gz -C /yara-x yr \
+    && chmod 0755 /yara-x/yr
+
 FROM python:3.12-slim-trixie AS base
 
 # WeasyPrint (Recovery Evidence PDF reports) needs Pango/Cairo/GDK-Pixbuf
@@ -96,6 +111,9 @@ LABEL org.opencontainers.image.version="${RESURGAM_VERSION}"
 # The Recovery Lab .debs + manifest.json from the lab-packages stage above
 # (Settings.lab_artifacts_dir).
 COPY --from=lab-packages /artifacts /app/artifacts
+
+# YARA-X from the stage above (Settings.yara_engine_path).
+COPY --from=yara-x /yara-x/yr /app/yara-x/yr
 
 COPY backend/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh

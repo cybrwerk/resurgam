@@ -68,6 +68,13 @@ class Settings(BaseSettings):
     # ADR 0034: snapshot manifests read per datastore and Collector pass, for
     # the change rate (new snapshots first, then the backfill of older ones).
     change_rate_manifest_reads_per_pass: int = 200
+    # ADR 0036: the YARA-X binary shipped in the backend image (backend/
+    # Dockerfile, sha256-pinned). Missing (local dev) = rule changes are
+    # refused with `yara_engine_missing` and the agent gets a 404.
+    yara_engine_path: str = "/app/yara-x/yr"
+    # The API process refreshes YARA Forge weekly (when enabled) in a
+    # background thread; off in tests.
+    yara_forge_auto_update_thread: bool = True
 
     # Recovery Lab (ADR 0019, Phase B): the URL a probe appliance VM (on
     # a customer's own PVE cluster, reachable only via its uplink NIC --

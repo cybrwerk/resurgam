@@ -189,9 +189,16 @@ def test_provision_maps_attaches_read_only_and_reports_every_resource(tmp_path, 
     # Linked clone of the template, named for the guardrail.
     assert ("clone", 9100, 4242, "rsgm-mount-0b6f1c2e", False, None) in node.ops
     # Attached read-only, with serial, never backed up; network + cloud-init.
-    options = next(op[2] for op in node.ops if op[0] == "set")
-    assert options["scsi1"] == "/dev/loop0,ro=1,serial=rsgm1,backup=0"
-    assert options["scsi2"] == "/dev/loop1,ro=1,serial=rsgm2,backup=0"
+    # The backup's disks are hot-plugged only once the helper has booted: a backup
+    # of a VM from the same cloud image would otherwise become its root (live 2026-12-01).
+    steps = [op[0] for op in node.ops if op[0] in ("set", "start", "agent")]
+    assert steps == ["set", "start", "agent", "set"]
+    options, disks = (op[2] for op in node.ops if op[0] == "set")
+    assert disks == {
+        "scsi1": "/dev/loop0,ro=1,serial=rsgm1,backup=0",
+        "scsi2": "/dev/loop1,ro=1,serial=rsgm2,backup=0",
+    }
+    assert "scsi1" not in options and "disk" in options["hotplug"].split(",")
     assert options["net0"] == "model=virtio,bridge=vmbr0,tag=20"
     assert options["ipconfig0"] == "ip=192.168.20.50/24,gw=192.168.20.1"
     assert options["cicustom"] == "user=local:snippets/resurgam-disk-mount-0b6f1c2e0000.yaml"

@@ -33,6 +33,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 SHARE_ROOT = "/srv/resurgam"
 RESULT_DIR = "/run/resurgam-share-helper"
@@ -251,6 +252,31 @@ def _lsblk() -> dict:
     return json.loads(out)
 
 
+DISK_WAIT_SECONDS = 600.0
+
+
+def present_serials(lsblk: dict) -> set[str]:
+    return {
+        str(dev.get("serial") or "").strip()
+        for dev in lsblk.get("blockdevices", [])
+        if dev.get("type") == "disk" and dev.get("serial")
+    }
+
+
+def wait_for_serials(serials: list[str], *, timeout: float = DISK_WAIT_SECONDS, lsblk=None, sleep=time.sleep) -> None:
+    """Waits until every disk with one of `serials` is visible. The agent hot-plugs
+    the backup's disks only after this VM has booted (a backup of a VM made from
+    the same image carries the same root PARTUUID and would be mounted as this
+    VM's root otherwise). Disks still missing after `timeout` are left to
+    `plan_volumes`, which reports them as missing."""
+    lsblk = lsblk or _lsblk
+    deadline = time.monotonic() + timeout
+    while not set(serials) <= present_serials(lsblk()) and time.monotonic() < deadline:
+        sleep(2)
+    # Partition nodes appear a moment after their disk.
+    _run(["udevadm", "settle", "--timeout=60"])
+
+
 def _blkid_type(device: str) -> str | None:
     result = _run(["blkid", "-o", "value", "-s", "TYPE", device])
     value = result.stdout.strip()
@@ -360,6 +386,7 @@ def setup(config_path: str) -> int:
         # Nothing else should listen while this box holds a customer's disks.
         _run(["systemctl", "disable", "--now", "ssh.service", "ssh.socket"])
         os.makedirs(SHARE_ROOT, exist_ok=True)
+        wait_for_serials([d["serial"] for d in config["disks"]])
         candidates, missing = plan_volumes(_lsblk(), config["disks"])
         volumes: list[dict] = []
         for candidate in candidates:

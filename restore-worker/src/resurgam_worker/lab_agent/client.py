@@ -135,6 +135,55 @@ class DiskMountClaim(BaseModel):
     __str__ = __repr__
 
 
+class YaraScanJob(BaseModel):
+    """Mirrors `backend`'s `schemas.yara.YaraAgentJobOut` (ADR 0036)."""
+
+    id: str
+    kind: Literal["scan", "teardown"]
+    target_node: str | None = None
+    helper_name: str
+    helper_vmid: int | None = None
+    mapped_devices: list[dict] = []
+    data_devices: list[dict] = []
+    snippet_volume: str | None = None
+    snapshot_path: str
+
+
+class YaraScanClaim(BaseModel):
+    """Mirrors `backend`'s `schemas.yara.YaraAgentClaimOut` -- may carry the
+    backup's encryption key; never log or persist it."""
+
+    id: str
+    backup_group_id: str
+    target_node: str | None = None
+    helper_name: str
+    helper_template_vmid: int
+    pbs_host: str
+    pbs_port: int
+    pbs_datastore: str
+    pbs_namespace: str = ""
+    snapshot_path: str
+    snippet_storage: str
+    snippet_filename: str
+    user_data: str
+    ruleset_id: str
+    ruleset_sha256: str
+    engine_sha256: str
+    helper_cores: int
+    helper_memory_mb: int
+    skip_larger_bytes: int
+    file_timeout_seconds: int
+    max_scan_seconds: int
+    full_rescan_days: int
+    full_scan: bool = False
+    encryption_keyfile: str | None = None
+
+    def __repr__(self) -> str:
+        return f"YaraScanClaim(id={self.id!r}, helper_name={self.helper_name!r})"
+
+    __str__ = __repr__
+
+
 class InstantRecoveryJob(BaseModel):
     """Mirrors `backend`'s `schemas.instant_recovery.InstantRecoveryAgentJobOut`
     (ADR 0030). `start` must be claimed first; `watch` is a VM running from the
@@ -508,6 +557,58 @@ class LabAgentClient:
                 raise LabAgentApiError(response.status_code, response.read().decode(errors="replace"))
             with open(destination, "wb") as handle:
                 handle.writelines(response.iter_bytes(1024 * 1024))
+
+    # --- YARA scans (ADR 0036) ----------------------------------------------------
+
+    def list_yara_scan_jobs(self) -> list[YaraScanJob]:
+        response = self._client.get("/lab-agent/yara-scan-jobs")
+        if response.status_code != 200:
+            raise LabAgentApiError(response.status_code, response.text)
+        return [YaraScanJob.model_validate(job) for job in response.json()]
+
+    def claim_yara_scan_job(self, scan_id: str) -> YaraScanClaim:
+        response = self._client.post(f"/lab-agent/yara-scan-jobs/{scan_id}/claim")
+        if response.status_code != 200:
+            raise LabAgentApiError(response.status_code, response.text)
+        return YaraScanClaim.model_validate(response.json())
+
+    def _download(self, url: str, destination: str) -> str | None:
+        """Streams `url` to `destination`; returns the `X-Resurgam-Sha256` header."""
+        with self._client.stream("GET", url) as response:
+            if response.status_code != 200:
+                raise LabAgentApiError(response.status_code, response.read().decode(errors="replace"))
+            with open(destination, "wb") as handle:
+                handle.writelines(response.iter_bytes(1024 * 1024))
+            return response.headers.get("X-Resurgam-Sha256") or response.headers.get("X-Resurgam-Ruleset-Sha256")
+
+    def download_yara_engine(self, destination: str) -> None:
+        self._download("/lab-agent/yara/engine", destination)
+
+    def download_yara_ruleset(self, ruleset_id: str, destination: str) -> None:
+        self._download(f"/lab-agent/yara/rulesets/{ruleset_id}", destination)
+
+    def report_yara_progress(self, scan_id: str, **fields: Any) -> bool:
+        """Records a resource or the helper's progress; True = cancel requested."""
+        body = {k: v for k, v in fields.items() if v is not None}
+        response = self._client.post(f"/lab-agent/yara-scan-jobs/{scan_id}/progress", json=body)
+        if response.status_code != 200:
+            raise LabAgentApiError(response.status_code, response.text)
+        return bool(response.json().get("cancel"))
+
+    def report_yara_result(self, scan_id: str, body: dict) -> None:
+        response = self._client.post(f"/lab-agent/yara-scan-jobs/{scan_id}/result", json=body)
+        if response.status_code != 204:
+            raise LabAgentApiError(response.status_code, response.text)
+
+    def report_yara_teardown(
+        self, scan_id: str, status: Literal["done", "failed"], *, error: str | None = None
+    ) -> None:
+        body: dict = {"status": status}
+        if error is not None:
+            body["error"] = error[:4000]
+        response = self._client.post(f"/lab-agent/yara-scan-jobs/{scan_id}/teardown-status", json=body)
+        if response.status_code != 204:
+            raise LabAgentApiError(response.status_code, response.text)
 
     def close(self) -> None:
         self._client.close()

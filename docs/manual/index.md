@@ -302,6 +302,7 @@ appliance's address already filled in, and lists every value to enter in Zabbix.
 | Each PBS × task type (discovered: backup, verify, prune, garbage_collection, sync) | status of the newest task, time since it started | "Last … task failed" (average), "No … task for too long" > `{$RESURGAM.JOB.AGE.MAX}` (warning) |
 | 3-2-1 gaps | guests in no backup job, offsite copy gaps, critical offsite gaps, largest offsite lag (hours; -1 = no copy expected) | "PVE guests without a backup job" > `{$RESURGAM.GAPS.UNPROTECTED.MAX}` (warning), "Workloads without a current offsite copy" > 0 (warning), "Offsite copies missing or far behind" > 0 (high). Same counting as *3-2-1 gaps*; accepted gaps are not counted |
 | Change anomalies | workloads with unusual backup changes, of them critical (both signals) | "Workloads with unusual backup changes" > 0 (warning), "Possible ransomware: backups changed and no longer compress" > 0 (high). Accepted backups are not counted |
+| Malware scan | workloads whose newest scanned backup has open YARA hits, failed scans (24 h), queued scans | "Malware found in backups" > 0 (high), "Malware scans failed" > 0 (warning). Accepted hits are not counted |
 
 For an S3-backed datastore the used / available / total items are the local cache filesystem (see
 *S3-backed datastores*), so "filling up" means the cache disk; "full in" is always -1. Discovery passes
@@ -500,6 +501,74 @@ volume signal. Slow ransomware that encrypts a little each day stays below the f
 signals (renamed files, new extensions) are planned as a second stage.
 
 API: `GET /change-anomalies`, `POST /change-anomalies/acceptances`, `PUT /change-anomalies/thresholds`.
+
+### Malware scan (YARA)
+
+*Reporting → Malware Scan* checks VM backups for known malware with YARA rules (design: ADR 0036).
+Use it to answer "is the backup I am about to restore clean?", above all after a change anomaly.
+
+**How a scan works.** The scan cluster's lab agent maps the backup's disks read-only, as for a Disk
+Mount, and attaches them to a fresh clone of the share helper template. Nothing else needs to be
+built. The helper VM gets **no network card**. It mounts every file system read-only, scans the files
+with YARA-X, writes the result to a small data disk and switches itself off. The agent reads the
+result and removes the VM and the mappings again. The lab node itself never opens the backup's file
+systems.
+
+**Only changed files.** After each scan the agent keeps a list of every file with its size and times
+(on the lab node, per workload). The next scan of that workload reads only files that are new or
+changed; unchanged files keep their earlier result, including earlier hits. Every file is read again
+when the rules change, when the last full scan is older than 30 days (a setting), or with "Full
+scan". A tool that fakes a file's size *and* all its times stays hidden until that next full scan.
+
+**Starting scans:**
+
+- by hand: the *Scan* button of a VM in the Backups pages, the change-anomaly page or the workload
+  list here. Pick a backup; restore operators of the customer and platform admins can scan;
+- automatically after a change anomaly (on by default): the suspicious backup and the last one
+  before it;
+- daily: tick *Daily scan* for a workload (platform admins); its newest backup is scanned once a
+  day, inside the scan window (default 20:00–06:00).
+
+One scan runs at a time; the others wait in line.
+
+**Results.** Each scan ends:
+
+- **Clean**: complete, no open hit;
+- **Hits**: shows every file, rule and rule description;
+- **Incomplete**: no open hit, but something was not checked. This can be a volume that could not be
+  mounted (BitLocker/LUKS without key, ReFS, a mount error), unreadable files, or the time limit.
+
+Files above the size limit (default 256 MiB) are counted but do not make a scan incomplete. The
+workload list shows the **last clean backup**, the suggested restore point. Hits raise a critical
+alarm (Dashboard, alert mailer), a *Malware* badge in the Backups pages and the Zabbix items.
+
+**False positives.** A platform admin accepts a hit with a reason. That rule is then ignored on that
+file path of that workload, in earlier and later scans. The acceptance is kept in the audit log and
+cannot be changed.
+
+**Rules.** RESURGAM ships no rules. Platform admins:
+
+- pick a **YARA Forge** package in the settings: *core* (recommended) or *extended*. YARA Forge is a
+  public, weekly, quality-filtered collection; each rule keeps its original licence. The appliance
+  downloads it from GitHub, weekly if wanted;
+- and/or **upload** their own `.yar` files.
+
+Every change is compiled first with the YARA-X engine shipped in the appliance; rules that do not
+compile are refused with the compiler's message, and a failed weekly update keeps the previous rules.
+
+**Setup** (platform admins, *Settings* on the page):
+
+- pick the scan cluster. It needs what Disk Mounts needs: a paired lab agent with a PBS token, a
+  snippet storage and the share helper template (*Recovery → Disk Mounts → Setup*);
+- size the helper VM (2 cores and 2 GiB by default);
+- set the time limits.
+
+Stage 1 covers VM backups only. Container and host backups are file archives and come later.
+
+API: `GET/POST /yara/scans`, `GET /yara/scans/{id}`, `POST /yara/scans/{id}/cancel`,
+`POST /yara/hit-acceptances`, `GET /yara/workloads`, `PUT /yara/workloads/{id}/schedule`,
+`GET/PUT /yara/settings`, `GET /yara/rules`, `POST /yara/rules/forge-refresh`,
+`POST /yara/rules/uploads`, `DELETE /yara/rules/sources/{namespace}`.
 
 ### 3-2-1 gaps: unprotected guests and offsite copies
 

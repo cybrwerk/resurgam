@@ -14,6 +14,7 @@ import { PageHeader } from "../components/PageHeader";
 import { Panel } from "../components/Panel";
 import { QueryState } from "../components/QueryState";
 import { StatusBadge } from "../components/StatusBadge";
+import { MalwareScanModal } from "../components/YaraScan";
 import { useAuth } from "../contexts/AuthContext";
 import { formatBytes } from "../lib/formatBytes";
 import styles from "./ChangeAnomaliesPage.module.css";
@@ -169,6 +170,7 @@ export function ChangeAnomaliesPage() {
     null,
   );
   const [chart, setChart] = useState<ChangeAnomalyOut | null>(null);
+  const [malware, setMalware] = useState<ChangeAnomalyOut | null>(null);
 
   const describe = (b: SuspiciousBackupOut) => {
     const parts: string[] = [];
@@ -272,9 +274,21 @@ export function ChangeAnomaliesPage() {
       key: "actions",
       header: t("common.actions"),
       render: (a) => (
-        <button type="button" className="button buttonGhost" onClick={() => setChart(a)}>
-          {t("changeRate.button")}
-        </button>
+        <>
+          <button type="button" className="button buttonGhost" onClick={() => setChart(a)}>
+            {t("changeRate.button")}
+          </button>
+          {a.backup_type === "vm" && (
+            <button
+              type="button"
+              className="button buttonGhost"
+              aria-label={t("yara.openFor", { workload: a.workload_label })}
+              onClick={() => setMalware(a)}
+            >
+              {t("yara.button")}
+            </button>
+          )}
+        </>
       ),
     },
   ];
@@ -305,6 +319,13 @@ export function ChangeAnomaliesPage() {
       </QueryState>
       {accepting && (
         <AcceptDialog anomaly={accepting.anomaly} backup={accepting.backup} onClose={() => setAccepting(null)} />
+      )}
+      {malware && (
+        <MalwareScanModal
+          groupId={malware.backup_group_id}
+          workloadLabel={malware.workload_label}
+          onClose={() => setMalware(null)}
+        />
       )}
       {chart && (
         <ChangeRateModal

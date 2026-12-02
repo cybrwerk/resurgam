@@ -28,7 +28,7 @@ zabbix_export:
         {$RESURGAM.GAPS.UNPROTECTED.MAX}. The offsite lag thresholds are set in RESURGAM (3-2-1 Gaps page).
       vendor:
         name: RESURGAM
-        version: 0.3-5
+        version: 0.3-6
       groups:
         - name: Templates/Applications
       items:
@@ -283,6 +283,90 @@ zabbix_export:
               tags:
                 - tag: scope
                   value: security
+        - uuid: bebae0e9951245529ac37f77931097f5
+          name: 'Get malware scans'
+          type: HTTP_AGENT
+          key: resurgam.yara
+          delay: 5m
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'GET /api/v1/zabbix/yara: YARA malware scan counts. The malware scan items take their values from here.'
+          url: '{$RESURGAM.URL}/api/v1/zabbix/yara'
+          headers:
+            - name: Authorization
+              value: 'Bearer {$RESURGAM.TOKEN}'
+          tags:
+            - tag: component
+              value: raw
+        - uuid: 50d2110b35314c3482f4a06a44895592
+          name: 'Malware scan: Workloads with hits'
+          type: DEPENDENT
+          key: resurgam.yara.hits
+          delay: '0'
+          value_type: UNSIGNED
+          description: 'Workloads whose newest scanned backup has YARA hits not accepted as false positives.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.workloads_with_hits
+          master_item:
+            key: resurgam.yara
+          tags:
+            - tag: component
+              value: security
+          triggers:
+            - uuid: 015c882ca8b24e719ee056eb9b6de2b7
+              expression: 'last(/RESURGAM by HTTP/resurgam.yara.hits)>0'
+              name: 'RESURGAM: Malware found in backups'
+              event_name: 'RESURGAM: {ITEM.LASTVALUE1} workloads with YARA hits in their backups'
+              priority: HIGH
+              description: 'A YARA scan found known malware patterns in a backup. RESURGAM -> Malware scan lists the files and the last clean backup; accept false positives there.'
+              tags:
+                - tag: scope
+                  value: security
+        - uuid: 8885046edbf34bc69bc02e35c0d30e03
+          name: 'Malware scan: Failed scans (24 h)'
+          type: DEPENDENT
+          key: resurgam.yara.failed
+          delay: '0'
+          value_type: UNSIGNED
+          description: 'Malware scans that failed in the last 24 hours.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.failed_scans_24h
+          master_item:
+            key: resurgam.yara
+          tags:
+            - tag: component
+              value: security
+          triggers:
+            - uuid: f0830be122fb4ab698a5a2c2b200a941
+              expression: 'last(/RESURGAM by HTTP/resurgam.yara.failed)>0'
+              name: 'RESURGAM: Malware scans failed'
+              event_name: 'RESURGAM: {ITEM.LASTVALUE1} malware scans failed in the last 24 hours'
+              priority: WARNING
+              description: 'Scans failed (lab agent offline, rules that do not compile, helper VM problems). RESURGAM -> Malware scan shows the error of each.'
+              tags:
+                - tag: scope
+                  value: security
+        - uuid: bf67719b4ccf4302995f952c2365e1a8
+          name: 'Malware scan: Queued scans'
+          type: DEPENDENT
+          key: resurgam.yara.queued
+          delay: '0'
+          value_type: UNSIGNED
+          description: 'Malware scans waiting for the lab agent (one runs at a time).'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.queued_scans
+          master_item:
+            key: resurgam.yara
+          tags:
+            - tag: component
+              value: security
       discovery_rules:
         - uuid: 1fb1ff7ba0ea43b0a9c43ed253a60dcc
           name: 'Datastore discovery'

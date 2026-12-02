@@ -28,6 +28,7 @@ from resurgam_api.api.v1 import (
     inventory,
     lab_agent,
     lab_agent_disk_mounts,
+    lab_agent_yara,
     lab_pairing,
     leg_applicability,
     mail_settings,
@@ -51,6 +52,7 @@ from resurgam_api.api.v1 import (
     update_source,
     updates,
     users,
+    yara,
     zabbix,
 )
 
@@ -110,3 +112,5 @@ router.include_router(update_source.router)
 router.include_router(updates.router)
 router.include_router(api_tokens.router)
 router.include_router(encryption_keys.router)
+router.include_router(yara.router)
+router.include_router(lab_agent_yara.router)

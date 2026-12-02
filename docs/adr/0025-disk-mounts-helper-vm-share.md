@@ -231,3 +231,20 @@ exports, SMB3 login and read-only enforcement) was exercised in a local QEMU VM 
   argv only, never input-data. The test disk image's SHA-256 was unchanged afterwards. In QEMU the helper only booted
   its own disk once that disk had the boot index; on PVE the template's `boot: order=scsi0` covers this, which is why
   the agent never touches `boot`.
+
+## Addendum 2026-12-01: backup disks are hot-plugged after boot
+
+`boot: order=scsi0` only picks the disk the firmware boots from. The kernel then finds its root by
+`root=PARTUUID=...` and takes the first match. A backup of a VM made from the same cloud image as the helper
+carries the same PARTUUID, so with its disk attached at boot the helper mounted the backup's read-only
+partition as its own root (found in the YARA live test, ADR 0036, with a backup of the helper template
+itself). The agent now starts the helper with network and cloud-init only. Once the guest agent answers,
+which means the helper's own root is mounted, it hot-plugs the mapped disks (`hotplug: network,disk,usb`,
+`ro=1` as before). `setup` waits up to 10 minutes for the disks' serials; disks still missing are reported
+as missing, as before.
+
+Live-verified on PVE 9.3.1 the same day, with a backup of the helper template itself (the PARTUUID
+collision case): the helper came up with its own disk as `/` (`sda1`). The backup's disk (`serial=rsgm1`)
+was hot-plugged and its ext4 and vfat partitions mounted under `/srv/resurgam`. The mount was `ready` 35 s
+after the claim. Over SMB3, files could be read, a write was refused (`NT_STATUS_ACCESS_DENIED`) and a
+wrong password was rejected. Stop removed the helper VM, the PBS mapping and the snippet in about 6 s.
