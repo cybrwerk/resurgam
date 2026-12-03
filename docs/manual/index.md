@@ -310,6 +310,13 @@ tokens keep working until they are changed; only new or changed tokens are check
   that may create tokens; RESURGAM creates a new token named `resurgam-<date>`, switches to it, and
   deletes the old token if it belongs to the same user (untick "Delete the replaced token" if the old
   one is used elsewhere). With "no extension" in the policy, a new token is the only way PVE allows.
+- **Auto-extend (optional, PVE):** in the PVE cluster's details, "Token auto-extend" → "Check" shows
+  whether RESURGAM can push its own token's expiry forward and the `pveum` commands to allow it: the
+  service user (e.g. `resurgam@pve`, never `root@pam`) in a group of its own and `User.Modify` on that
+  group for the user and the token. "Turn on" then checks every 12 hours and extends the token once a
+  third of its lifetime is left, never beyond the policy's maximum; each extension is in the audit log. A
+  policy with "no extension" stops it ("RESURGAM could not extend the API token" alarm); the expiry alarms
+  and "Renew token" stay as the fallback.
 
 ### Zabbix monitoring
 

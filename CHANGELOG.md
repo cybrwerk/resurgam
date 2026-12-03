@@ -17,10 +17,14 @@ the signed update bundle, where the appliance's Updates page shows it before you
   - Alarms 30 and 7 days before a token expires and once it has expired (Dashboard, alert mailer), a
     badge in the PVE cluster and PBS instance lists, and "token_expired" in the connection check.
   - "Renew token" creates a new token under a dated name and deletes the old one.
+  - Optional auto-extend per PVE cluster: with one extra right (User.Modify on a PVE group that holds only
+    RESURGAM's service user; the page shows the commands) RESURGAM extends its own token before it expires,
+    within the policy's maximum. Audited; an alarm if PVE refuses (e.g. the policy forbids extending).
   - Zabbix: expired and soon-expiring tokens with triggers (template revision 0.3-7; re-import it).
   - API: `token_lifetime_days` in `credentials`, `token_expires_at` and `delete_replaced_token` on PVE
     cluster / PBS instance create and update, `api_token_expires_at` in their responses, `expires_at` on
-    `/credentials`, `GET /zabbix/api-tokens`, alarm types `api_token_*`. Migration 0080.
+    `/credentials`, `GET /zabbix/api-tokens`, `POST /pve-clusters/{id}/token-auto-extend/check`,
+    `PUT /pve-clusters/{id}/token-auto-extend`, alarm types `api_token_*`. Migration 0080.
 
 ## 0.3.3
 

@@ -86,6 +86,8 @@ class AlarmType(str, Enum):
     API_TOKEN_EXPIRING_WARNING = "api_token_expiring_warning"
     API_TOKEN_EXPIRING_CRITICAL = "api_token_expiring_critical"
     API_TOKEN_EXPIRED = "api_token_expired"
+    # ADR 0037 §5: auto-extend is on for a PVE cluster but its last check failed.
+    API_TOKEN_AUTO_EXTEND_FAILED = "api_token_auto_extend_failed"
 
 
 class AlarmSeverity(str, Enum):
@@ -609,6 +611,25 @@ def _api_token_alarms(db: Session, visible: set[uuid.UUID] | None, now: datetime
                 message=message,
                 entity_type=entity_type,
                 entity_id=entity.id,
+            )
+        )
+    for cluster in db.query(PveCluster).filter(
+        PveCluster.disabled.is_(False),
+        PveCluster.api_token_auto_extend.is_(True),
+        PveCluster.api_token_auto_extend_error.isnot(None),
+    ):
+        alarms.append(
+            AlarmOut(
+                type=AlarmType.API_TOKEN_AUTO_EXTEND_FAILED.value,
+                severity=AlarmSeverity.WARNING.value,
+                customer_id=None,
+                message=(
+                    f"RESURGAM could not extend the API token of PVE cluster '{cluster.display_name}': "
+                    f"{cluster.api_token_auto_extend_error} The expiry alarms still apply; renew the token by hand "
+                    "if needed."
+                ),
+                entity_type="pve_cluster",
+                entity_id=cluster.id,
             )
         )
     return alarms

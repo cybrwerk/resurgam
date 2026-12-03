@@ -298,6 +298,19 @@ class PveClusterOut(BaseModel):
         "token created by hand. Null = never expires or not known (a privilege-separated token cannot read its own "
         "expiry from the server). Alarms `api_token_expiring_*` start 30 days before.",
     )
+    api_token_auto_extend: bool = Field(
+        default=False,
+        description="RESURGAM extends this token's expiry itself (PUT /pve-clusters/{id}/token-auto-extend): checked "
+        "at most every 12 hours, extended once less than a third of its lifetime is left.",
+    )
+    api_token_auto_extend_checked_at: datetime | None = Field(
+        default=None, description="When auto-extend last checked the token."
+    )
+    api_token_auto_extend_error: str | None = Field(
+        default=None,
+        description="Why the last auto-extend check failed (raises the `api_token_auto_extend_failed` alarm); null "
+        "when it worked.",
+    )
     token_secret_set: bool = Field(
         default=True,
         description="False when no API token secret is stored -- typically a connection imported from a "
@@ -350,6 +363,42 @@ class PveClusterOut(BaseModel):
         description="When resurgam-lab-agent last authenticated with this cluster's agent token (any /lab-agent/* "
         "call, recorded at 30-second resolution); `null` if it never checked in. See "
         "`GET /pve-clusters/{id}/lab-readiness` for the full Lab Compute checklist.",
+    )
+
+
+class TokenAutoExtendCheckOut(BaseModel):
+    """Whether RESURGAM can extend this cluster's API token itself (ADR 0037 §5)."""
+
+    ready: bool = Field(description="True when auto-extend can work: everything below is in place.")
+    message: str = Field(description="What is missing, or that it is ready.")
+    token_id: str | None = Field(description="The stored token's ID (`user@realm!tokenname`).")
+    can_read_own_token: bool = Field(
+        description="The token may read its own entry on PVE -- it has `User.Modify` on a group of its user."
+    )
+    expires_at: datetime | None = Field(
+        description="The token's expiry as PVE has it (null = never, or not readable). When readable, RESURGAM "
+        "also stores it as the cluster's `api_token_expires_at`."
+    )
+    privilege_separated: bool | None = Field(
+        description="Whether the token is privilege-separated; required (without it PVE demands admin rights)."
+    )
+    extension_allowed: bool = Field(
+        description="False when the datacenter token policy forbids extending tokens (`disallow-expiry-extension`)."
+    )
+    max_lifetime_seconds: int | None = Field(
+        description="The policy's maximum token lifetime; an extension sets the expiry this far ahead (minus up to an "
+        "hour), else 365 days."
+    )
+    setup_commands: list[str] = Field(
+        description="`pveum` commands (root on a PVE node) that give the token the one right it needs: its user in a "
+        "group of its own and `User.Modify` on that group. The user must be a dedicated service account."
+    )
+
+
+class TokenAutoExtendRequest(BaseModel):
+    enabled: bool = Field(
+        description="Switch auto-extend on or off. Switching on checks first and fails with "
+        "`token_auto_extend_not_ready` (422, details: message and setup commands) if the token cannot extend itself."
     )
 
 

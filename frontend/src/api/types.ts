@@ -208,6 +208,11 @@ export interface PveClusterOut {
   token_secret_set?: boolean;
   /** When the stored API token expires (ISO); null = never or unknown. */
   api_token_expires_at?: string | null;
+  /** RESURGAM extends this token itself (ADR 0037 §5). */
+  api_token_auto_extend?: boolean;
+  api_token_auto_extend_checked_at?: string | null;
+  /** Why the last auto-extend check failed; null when it worked. */
+  api_token_auto_extend_error?: string | null;
   version: string | null;
   last_health_check_at: string | null;
   last_health_status: ConnectionHealthStatus;
@@ -2899,4 +2904,17 @@ export interface YaraRulesOut {
   engine_version: string;
   active: YaraRulesetOut | null;
   history: YaraRulesetOut[];
+}
+
+/** ADR 0037 §5: whether RESURGAM can extend its own PVE token. */
+export interface TokenAutoExtendCheckOut {
+  ready: boolean;
+  message: string;
+  token_id: string | null;
+  can_read_own_token: boolean;
+  expires_at: string | null;
+  privilege_separated: boolean | null;
+  extension_allowed: boolean;
+  max_lifetime_seconds: number | null;
+  setup_commands: string[];
 }

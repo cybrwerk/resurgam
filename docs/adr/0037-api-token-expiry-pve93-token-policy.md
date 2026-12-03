@@ -66,6 +66,27 @@ Two PVE facts shape the design (both verified live on 9.3.1):
    recorded in the audit entry, not an error. Under `disallow-expiry-extension` a new token is the way PVE
    allows; RESURGAM never extends an existing token.
 
+5. **Auto-extend (opt-in per PVE cluster, decided by the user 2026-12-03 over reminders only).** PVE 9.3
+   lets a token change its own `expire` -- as long as it stays privilege-separated and does not regenerate
+   its secret -- when it has `User.Modify` on a group its user belongs to (`update_token_info`:
+   `['userid-group', ['User.Modify']]`; regenerating or `privsep=0` additionally need `Permissions.Modify`
+   on `/`). The same right lets it read its own entry, so RESURGAM then knows the real expiry.
+   - Setup, shown with the exact `pveum` commands: RESURGAM's service user in a group of its own
+     (`resurgam`, `--append 1` keeps its other groups), a role `RESURGAM-TokenSelf` with only
+     `User.Modify`, granted on `/access/groups/resurgam` to the user and the token. `User.Modify` on the
+     group lets the token change every user in it, so `root@pam` is refused and the group must hold only
+     the service user.
+   - `POST /pve-clusters/{id}/token-auto-extend/check` reads the token's entry and the policy and says
+     what is missing; `PUT .../token-auto-extend` switches it on only when ready (else
+     `token_auto_extend_not_ready` with the commands) and runs a first check at once.
+   - The heartbeat checks at most every 12 hours and extends once less than a third of the target
+     lifetime is left: the policy's `max-lifetime` minus the clock margin, else 365 days. Only `expire` is
+     sent. Every extension is audited (`pve_cluster_token_extended`). A failure -- above all
+     `disallow-expiry-extension`, which exists to stop exactly this -- is stored on the cluster and
+     raises `api_token_auto_extend_failed`; the expiry alarms and "Renew token" remain.
+   - Not done: regenerating the secret or creating tokens automatically (both need admin rights on PVE),
+     and storing an admin password. PBS has no token policy; no auto-extend there.
+
 ## Consequences
 
 - Onboarding works on PVE 9.3 clusters with a token policy, without asking the operator to relax it.
@@ -80,3 +101,11 @@ Two PVE facts shape the design (both verified live on 9.3.1):
   passes the connection check before and is reported as `token_expired` after. The complete
   credentials-mode flow with a password login was not run live; its PVE side is covered by the checks
   above, the code by unit tests.
+- Auto-extend (§5) live-verified 2026-12-03 on PVE 9.3.1 with a throwaway service user in its own group, a
+  role with only `User.Modify` on that group and a privilege-separated token with one day left, under
+  `max-lifetime=2592000`: the check read the token's real expiry and reported ready; the extension moved it
+  to 30 days minus one hour (PVE showed the same date); a second run changed nothing. With
+  `disallow-expiry-extension` the check reported it and did nothing; a direct attempt confirmed PVE's
+  refusal ("does not allow extending the expiration date of an existing token"). Without the group ACL the
+  token got 403 on its own entry and the check pointed to the setup commands. All test objects and the
+  policy were removed afterwards (`datacenter.cfg` byte-identical).

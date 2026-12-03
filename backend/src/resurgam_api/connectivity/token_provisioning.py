@@ -98,6 +98,8 @@ class TokenPolicy:
 
     require_expiry: bool = False
     max_lifetime_seconds: int | None = None
+    # `disallow-expiry-extension`: an existing token's expiry may not move later.
+    disallow_extension: bool = False
 
     @property
     def expiry_required(self) -> bool:
@@ -137,7 +139,11 @@ def parse_token_policy(raw: object) -> TokenPolicy:
         max_lifetime = None
     if max_lifetime is not None and max_lifetime < 1:
         max_lifetime = None
-    return TokenPolicy(require_expiry=_flag(raw.get("require-expiry", 0)), max_lifetime_seconds=max_lifetime)
+    return TokenPolicy(
+        require_expiry=_flag(raw.get("require-expiry", 0)),
+        max_lifetime_seconds=max_lifetime,
+        disallow_extension=_flag(raw.get("disallow-expiry-extension", 0)),
+    )
 
 
 def choose_expiry(policy: TokenPolicy, lifetime_days: int | None, now: float) -> int:

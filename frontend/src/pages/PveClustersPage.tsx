@@ -34,6 +34,7 @@ import { InlineAlert } from "../components/InlineAlert";
 import { Modal } from "../components/Modal";
 import { PageHeader } from "../components/PageHeader";
 import { Panel } from "../components/Panel";
+import { TokenAutoExtendPanel } from "../components/TokenAutoExtendPanel";
 import { PruneSimulationButton } from "../components/PruneSimulationButton";
 import { QueryState } from "../components/QueryState";
 import { StatusBadge } from "../components/StatusBadge";
@@ -1111,6 +1112,8 @@ function PveClusterDetailModal({
             </>
           )}
         </dl>
+
+        <TokenAutoExtendPanel cluster={cluster} queryKey={QUERY_KEY} className={localStyles.modalSection} />
 
         <Panel
           title={t("labSetup.panelTitle")}

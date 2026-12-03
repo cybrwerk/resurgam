@@ -35,7 +35,9 @@ from sqlalchemy.orm import Session
 from resurgam_api.config import Settings
 from resurgam_api.connectivity.health import HealthCheckResult, apply_health_result, check_pbs_health, check_pve_health
 from resurgam_api.connectivity.models import TrustConfig
+from resurgam_api.connectivity.token_autoextend import AutoExtendError, extend_if_due
 from resurgam_api.connectivity.token_format import token_secret_missing
+from resurgam_api.models.audit import AuditEvent
 from resurgam_api.models.pbs import ConnectionHealthStatus, PbsInstance, TlsTrustMode
 from resurgam_api.models.pve import PveCluster
 from resurgam_api.models.secrets import SecretReference
@@ -126,8 +128,56 @@ def heartbeat_pve_cluster(db: Session, settings: Settings, cluster: PveCluster) 
         token_expires_at=cluster.api_token_expires_at,
     )
     apply_health_result(cluster, result)
+    if cluster.api_token_auto_extend and result.status == ConnectionHealthStatus.OK:
+        run_token_auto_extend(db, settings, cluster, token)
     db.flush()
     return result
+
+
+AUTO_EXTEND_CHECK_HOURS = 12
+AUTO_EXTEND_ACTOR_LABEL = "RESURGAM (token auto-extend)"
+
+
+def run_token_auto_extend(
+    db: Session, settings: Settings, cluster: PveCluster, token: str, *, force: bool = False
+) -> None:
+    """ADR 0037 §5: at most every 12 hours, read the token's real expiry and
+    extend it once less than a third of its lifetime is left. Records the
+    server's expiry, the time of the check and any error on the cluster; an
+    extension is audited. Never raises."""
+    now = datetime.now(UTC)
+    last = cluster.api_token_auto_extend_checked_at
+    if not force and last is not None and now - last < timedelta(hours=AUTO_EXTEND_CHECK_HOURS):
+        return
+    cluster.api_token_auto_extend_checked_at = now
+    try:
+        expires_at, extended = extend_if_due(
+            cluster.host, cluster.port, _trust(cluster), token, settings.connectivity_timeout_seconds, now
+        )
+    except AutoExtendError as exc:
+        cluster.api_token_auto_extend_error = str(exc)
+        return
+    except Exception as exc:  # noqa: BLE001 -- a heartbeat never fails on this
+        logger.warning("Token auto-extend of PVE cluster %s failed: %s", cluster.id, exc)
+        cluster.api_token_auto_extend_error = f"Unexpected error: {exc}"
+        return
+    cluster.api_token_auto_extend_error = None
+    previous = cluster.api_token_expires_at
+    cluster.api_token_expires_at = expires_at
+    if extended:
+        db.add(
+            AuditEvent(
+                actor_user_id=None,
+                actor_label=AUTO_EXTEND_ACTOR_LABEL,
+                action="pve_cluster_token_extended",
+                target_type="pve_cluster",
+                target_id=str(cluster.id),
+                detail={
+                    "previous_expires_at": previous.isoformat() if previous else None,
+                    "expires_at": expires_at.isoformat() if expires_at else None,
+                },
+            )
+        )
 
 
 def _due(model, cutoff: datetime):

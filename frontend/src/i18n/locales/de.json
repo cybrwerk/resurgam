@@ -2852,5 +2852,18 @@
     "remove": "Entfernen",
     "refreshForge": "Jetzt aktualisieren",
     "upload": ".yar-Datei hochladen"
+  },
+  "tokenAutoExtend": {
+    "title": "Token automatisch verlängern",
+    "on": "Ein",
+    "off": "Aus",
+    "intro": "RESURGAM schiebt das Ablaufdatum seines eigenen API-Tokens hinaus, bevor es abläuft (alle 12 Stunden geprüft, verlängert sobald nur noch ein Drittel der Gültigkeit übrig ist, nie über die PVE-Token-Richtlinie hinaus). Dafür braucht es ein zusätzliches Recht: User.Modify auf einer PVE-Gruppe, in der nur der Dienstbenutzer von RESURGAM ist. Verbietet die Richtlinie das Verlängern, geht es nicht; dann bleiben die Ablauf-Alarme und \"Token erneuern\".",
+    "lastCheck": "Zuletzt geprüft {{time}}",
+    "maxLifetime": "Jede Verlängerung setzt das Ablaufdatum etwa {{days}} Tage voraus (das Maximum der Richtlinie).",
+    "setupCommands": "Einrichtung (als root auf einem PVE-Knoten)",
+    "setupHint": "Nur für einen eigenen Dienstbenutzer wie resurgam@pve, nie root@pam: User.Modify auf der Gruppe erlaubt dem Token, jeden Benutzer darin zu ändern.",
+    "check": "Prüfen",
+    "turnOn": "Einschalten",
+    "turnOff": "Ausschalten"
   }
 }

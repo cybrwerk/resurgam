@@ -38,6 +38,10 @@ class PveCluster(Base, UUIDPrimaryKeyMixin, CreatedAtMixin):
     # creates the token or entered for a hand-made token; null = never or unknown. A privilege-separated
     # token cannot read its own expiry from the server.
     api_token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # ADR 0037 §5: RESURGAM extends its own token (needs User.Modify on a group of the token's user).
+    api_token_auto_extend: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
+    api_token_auto_extend_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    api_token_auto_extend_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     version: Mapped[str | None] = mapped_column(String(100), nullable=True)
     last_health_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

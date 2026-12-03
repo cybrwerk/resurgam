@@ -2852,5 +2852,18 @@
     "remove": "Remove",
     "refreshForge": "Update now",
     "upload": "Upload .yar file"
+  },
+  "tokenAutoExtend": {
+    "title": "Token auto-extend",
+    "on": "On",
+    "off": "Off",
+    "intro": "RESURGAM pushes its own API token's expiry forward before it runs out (checked every 12 hours, extended once a third of its lifetime is left, never beyond the PVE token policy). It needs one extra right: User.Modify on a PVE group that holds only RESURGAM's service user. A policy that forbids extending tokens stops it; the expiry alarms and \"Renew token\" then remain.",
+    "lastCheck": "Last checked {{time}}",
+    "maxLifetime": "Each extension sets the expiry about {{days}} days ahead (the policy's maximum).",
+    "setupCommands": "Setup (as root on any PVE node)",
+    "setupHint": "Only for a dedicated service user such as resurgam@pve, never root@pam: User.Modify on the group lets the token change every user in it.",
+    "check": "Check",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off"
   }
 }

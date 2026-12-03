@@ -33,7 +33,9 @@ class AlarmOut(BaseModel):
             "positives; one per workload, see GET /yara/workloads). "
             "`api_token_expiring_warning` / `api_token_expiring_critical` / `api_token_expired` (RESURGAM's API token "
             "for a PVE cluster or PBS instance expires in <= 30 / <= 7 days, or has expired -- renew it by editing the "
-            "entry; platform admins only)."
+            "entry; platform admins only), "
+            "`api_token_auto_extend_failed` (auto-extend is on for a PVE cluster but RESURGAM could not extend its "
+            "token, e.g. the token policy forbids it; platform admins only)."
         )
     )
     severity: str = Field(description="`critical` or `warning`.")
