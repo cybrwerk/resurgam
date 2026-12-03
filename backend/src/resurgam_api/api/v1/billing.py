@@ -114,5 +114,10 @@ def export_customer_billing(
 def get_customer_billing(
     customer_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
 ) -> CustomerBillingOut:
+    """Billing estimate for one customer, computed live: protected VMs/CTs/hosts on primary datastores (per-unit
+    fees) and estimated physical storage (per-GB fees, primary and offsite) priced with the customer's pricing
+    plan, else the global plan. Any authenticated user; non-admins see only customers they hold a customer-scoped
+    role for (404 otherwise).
+    """
     customer = get_customer_in_scope_or_404(db, customer_id, user)
     return compute_customer_billing(db, customer)

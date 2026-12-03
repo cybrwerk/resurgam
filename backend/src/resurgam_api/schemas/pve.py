@@ -47,6 +47,49 @@ _UPLINK_DNS_DESCRIPTION = (
     "RESURGAM backend's host name). Sent to PVE as cloud-init `nameserver`."
 )
 
+_ALLOWED_TARGET_STORAGES_DESCRIPTION = (
+    "Optional list of PVE storage IDs (e.g. `local-lvm`) intended as restore targets on this cluster. Stored and "
+    "returned for reference and included in config backups; restore plans do not currently enforce it. `null` = "
+    "no list."
+)
+_RESTORE_NETWORK_RULES_DESCRIPTION = (
+    "How restore checks classify this cluster's bridges, as a JSON object: "
+    '`{"production_bridges": ["vmbr0"], "safe_bridges": ["vmbr9"], "default_bridge": "vmbr9"}`. A restore plan '
+    "with network mode `custom` on a production bridge, or on a bridge in neither list, needs an explicit "
+    "network-danger acknowledgment; a safe bridge passes. `default_bridge` is pre-filled by the Restore Center. "
+    "`null` (not configured) means no bridge is ever treated as safe."
+)
+_REQUIRE_RESTORE_APPROVAL_DESCRIPTION = (
+    "Four-eyes rule: if `true`, every restore plan and disk mount on this cluster needs approval from a second "
+    "operator (never the plan's creator) before it can run."
+)
+_LINKED_PBS_INSTANCE_IDS_DESCRIPTION = (
+    "IDs of the PBS instances this cluster restores from. Used by the restore pre-check `pbs_storage_visibility`: "
+    "an unlinked PBS gives a warning. Unknown IDs are rejected with 400 `pbs_instance_not_found`."
+)
+_IS_LAB_COMPUTE_DESCRIPTION = (
+    "Whether this cluster may run Recovery Lab runs, disk mounts and lab-agent jobs (several clusters can be lab "
+    "compute at once)."
+)
+_LAB_SDN_ZONE_DESCRIPTION = (
+    "Name of an SDN zone that already exists in PVE (e.g. a VLAN/VXLAN/EVPN zone spanning the cluster) that lab "
+    "runs use for their isolated networks. `null` = RESURGAM creates and uses its own Simple zone, which forces "
+    "all members of a lab run onto one node."
+)
+_LAB_TEMPLATE_VMID_DESCRIPTION = (
+    "VMID of the PVE template VM cloned as the probe appliance for every lab run on this cluster, e.g. `9000`. "
+    "No default: lab runs cannot start until it is set (the Lab Compute wizard sets it after building the template)."
+)
+_LAB_SNIPPET_STORAGE_DESCRIPTION = (
+    "A PVE storage with content type `snippets` (e.g. `local`) that resurgam-lab-agent writes each run's probe "
+    "appliance cloud-init config to -- required before a run's appliance can ever report back."
+)
+_LAB_UPLINK_BRIDGE_DESCRIPTION = (
+    "An existing, already-connected PVE bridge (e.g. `vmbr0`) for the probe appliance's own uplink NIC -- PVE "
+    "never provisions a subnet on the isolated Lab VNet itself; the appliance is dual-homed and reaches the "
+    "backend via this bridge."
+)
+
 
 class PveClusterCreateRequest(BaseModel):
     """Register a PVE cluster. Give the API token either as `token_id` +
@@ -86,10 +129,10 @@ class PveClusterCreateRequest(BaseModel):
         json_schema_extra={"deprecated": True},
         description=API_TOKEN_DEPRECATED_DESCRIPTION.format(sep="="),
     )
-    allowed_target_storages: list[str] | None = None
-    restore_network_rules: dict | None = None
-    require_restore_approval: bool = False
-    linked_pbs_instance_ids: list[UUID] = Field(default_factory=list)
+    allowed_target_storages: list[str] | None = Field(default=None, description=_ALLOWED_TARGET_STORAGES_DESCRIPTION)
+    restore_network_rules: dict | None = Field(default=None, description=_RESTORE_NETWORK_RULES_DESCRIPTION)
+    require_restore_approval: bool = Field(default=False, description=_REQUIRE_RESTORE_APPROVAL_DESCRIPTION)
+    linked_pbs_instance_ids: list[UUID] = Field(default_factory=list, description=_LINKED_PBS_INSTANCE_IDS_DESCRIPTION)
     linked_datastore_ids: list[UUID] = Field(
         default_factory=list,
         description=(
@@ -99,17 +142,11 @@ class PveClusterCreateRequest(BaseModel):
             "capability, not name resolution."
         ),
     )
-    is_lab_compute: bool = False
-    lab_sdn_zone_name: str | None = None
-    lab_appliance_template_vmid: int | None = None
-    lab_snippet_storage_id: str | None = Field(
-        default=None,
-        description="A PVE storage (content type 'snippets') resurgam-lab-agent writes each run's probe appliance cloud-init config to -- required before a run's appliance can ever report back.",
-    )
-    lab_appliance_uplink_bridge: str | None = Field(
-        default=None,
-        description="An existing, already-connected PVE bridge (e.g. 'vmbr0') for the probe appliance's own uplink NIC -- PVE never provisions a subnet on the isolated Lab VNet itself; the appliance is dual-homed and reaches the backend via this bridge.",
-    )
+    is_lab_compute: bool = Field(default=False, description=_IS_LAB_COMPUTE_DESCRIPTION)
+    lab_sdn_zone_name: str | None = Field(default=None, description=_LAB_SDN_ZONE_DESCRIPTION)
+    lab_appliance_template_vmid: int | None = Field(default=None, description=_LAB_TEMPLATE_VMID_DESCRIPTION)
+    lab_snippet_storage_id: str | None = Field(default=None, description=_LAB_SNIPPET_STORAGE_DESCRIPTION)
+    lab_appliance_uplink_bridge: str | None = Field(default=None, description=_LAB_UPLINK_BRIDGE_DESCRIPTION)
     lab_appliance_uplink_vlan_tag: int | None = Field(default=None, ge=1, le=4094, description=_UPLINK_VLAN_DESCRIPTION)
     lab_appliance_uplink_ip_mode: Literal["dhcp", "static_range"] = Field(
         default="dhcp", description=_UPLINK_IP_MODE_DESCRIPTION
@@ -184,9 +221,15 @@ class PveClusterUpdateRequest(BaseModel):
         json_schema_extra={"deprecated": True},
         description=API_TOKEN_DEPRECATED_DESCRIPTION.format(sep="="),
     )
-    allowed_target_storages: list[str] | None = None
-    restore_network_rules: dict | None = None
-    require_restore_approval: bool | None = None
+    allowed_target_storages: list[str] | None = Field(
+        default=None, description=_ALLOWED_TARGET_STORAGES_DESCRIPTION + " Omit (or send `null`) to leave unchanged."
+    )
+    restore_network_rules: dict | None = Field(
+        default=None, description=_RESTORE_NETWORK_RULES_DESCRIPTION + " Omit (or send `null`) to leave unchanged."
+    )
+    require_restore_approval: bool | None = Field(
+        default=None, description=_REQUIRE_RESTORE_APPROVAL_DESCRIPTION + " Omit to leave unchanged."
+    )
     instant_recovery_enabled: bool | None = Field(
         default=None,
         description=(
@@ -200,7 +243,11 @@ class PveClusterUpdateRequest(BaseModel):
         le=720,
         description="Hours a VM may run from its backup before an alarm asks to move or discard it (default 24).",
     )
-    linked_pbs_instance_ids: list[UUID] | None = None
+    linked_pbs_instance_ids: list[UUID] | None = Field(
+        default=None,
+        description=_LINKED_PBS_INSTANCE_IDS_DESCRIPTION
+        + " Replaces the full set when given; omit to leave unchanged.",
+    )
     linked_datastore_ids: list[UUID] | None = Field(
         default=None,
         description=(
@@ -209,11 +256,23 @@ class PveClusterUpdateRequest(BaseModel):
             "empty. Replaces the full set when given; omit to leave unchanged."
         ),
     )
-    is_lab_compute: bool | None = None
-    lab_sdn_zone_name: str | None = None
-    lab_appliance_template_vmid: int | None = None
-    lab_snippet_storage_id: str | None = None
-    lab_appliance_uplink_bridge: str | None = None
+    is_lab_compute: bool | None = Field(
+        default=None, description=_IS_LAB_COMPUTE_DESCRIPTION + " Omit to leave unchanged."
+    )
+    lab_sdn_zone_name: str | None = Field(
+        default=None,
+        description=_LAB_SDN_ZONE_DESCRIPTION
+        + " Send `null` to go back to the auto-created zone; omit to leave unchanged.",
+    )
+    lab_appliance_template_vmid: int | None = Field(
+        default=None, description=_LAB_TEMPLATE_VMID_DESCRIPTION + " Send `null` to clear; omit to leave unchanged."
+    )
+    lab_snippet_storage_id: str | None = Field(
+        default=None, description=_LAB_SNIPPET_STORAGE_DESCRIPTION + " Send `null` to clear; omit to leave unchanged."
+    )
+    lab_appliance_uplink_bridge: str | None = Field(
+        default=None, description=_LAB_UPLINK_BRIDGE_DESCRIPTION + " Send `null` to clear; omit to leave unchanged."
+    )
     lab_appliance_uplink_vlan_tag: int | None = Field(
         default=None, ge=1, le=4094, description=_UPLINK_VLAN_DESCRIPTION + " Send `null` to remove the tag."
     )
@@ -252,15 +311,33 @@ class PveClusterUpdateRequest(BaseModel):
 class PveClusterOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID
-    display_name: str
-    host: str
-    port: int
-    tls_trust_mode: TlsTrustMode
-    tls_fingerprint_sha256: str | None
-    allowed_target_storages: list[str] | None
-    restore_network_rules: dict | None
-    require_restore_approval: bool
+    id: UUID = Field(
+        description="ID in RESURGAM.",
+    )
+    display_name: str = Field(
+        description="Name shown in RESURGAM.",
+    )
+    host: str = Field(
+        description="Host name or IP address RESURGAM connects to.",
+    )
+    port: int = Field(
+        description="API port.",
+    )
+    tls_trust_mode: TlsTrustMode = Field(
+        description="`ca` (system CA store) or `fingerprint` (pinned certificate).",
+    )
+    tls_fingerprint_sha256: str | None = Field(
+        description="Pinned SHA-256 certificate fingerprint (`fingerprint` mode only).",
+    )
+    allowed_target_storages: list[str] | None = Field(
+        description=_ALLOWED_TARGET_STORAGES_DESCRIPTION,
+    )
+    restore_network_rules: dict | None = Field(
+        description=_RESTORE_NETWORK_RULES_DESCRIPTION,
+    )
+    require_restore_approval: bool = Field(
+        description=_REQUIRE_RESTORE_APPROVAL_DESCRIPTION,
+    )
     instant_recovery_enabled: bool = Field(
         default=False,
         description="Whether restore plans on this cluster may use Instant Recovery (`method=instant`, ADR 0030).",
@@ -279,7 +356,9 @@ class PveClusterOut(BaseModel):
         "configuration backup (secrets are never exported). Such a connection reports `auth_failed` (secret not "
         "set) and is skipped by the Collector until the secret is entered via edit (`token_secret`).",
     )
-    version: str | None
+    version: str | None = Field(
+        description="Server version reported at the last successful connection test or heartbeat.",
+    )
     last_health_check_at: datetime | None = Field(
         description="When the last connection check (test or heartbeat) ran -- the 'last heartbeat'."
     )
@@ -287,17 +366,27 @@ class PveClusterOut(BaseModel):
         description="Classified result of the last connection check: ok, unreachable, tls_mismatch, auth_failed, "
         "missing_privileges, or unknown (never checked)."
     )
-    disabled: bool
-    linked_pbs_instance_ids: list[UUID]
+    disabled: bool = Field(
+        description="Whether the entry is disabled in RESURGAM (skipped by the connection heartbeat).",
+    )
+    linked_pbs_instance_ids: list[UUID] = Field(
+        description=_LINKED_PBS_INSTANCE_IDS_DESCRIPTION,
+    )
     linked_datastore_ids: list[UUID] = Field(
         description=(
             "Datastores linked to this cluster for workload-name resolution provenance "
             "(see linked_pbs_instance_ids for the separate restore-capability link)."
         )
     )
-    is_lab_compute: bool
-    lab_sdn_zone_name: str | None
-    lab_appliance_template_vmid: int | None
+    is_lab_compute: bool = Field(
+        description=_IS_LAB_COMPUTE_DESCRIPTION,
+    )
+    lab_sdn_zone_name: str | None = Field(
+        description=_LAB_SDN_ZONE_DESCRIPTION,
+    )
+    lab_appliance_template_vmid: int | None = Field(
+        description=_LAB_TEMPLATE_VMID_DESCRIPTION,
+    )
     lab_snippet_storage_id: str | None = Field(
         default=None,
         description="A PVE storage (content type 'snippets') resurgam-lab-agent writes each run's probe appliance cloud-init config to -- required before a run's appliance can ever report back.",
@@ -329,43 +418,145 @@ class PveClusterOut(BaseModel):
 
 
 class PveNodeOut(BaseModel):
-    node: str
-    status: str | None = None
-    cpu: float | None = None
-    maxmem: int | None = None
-    uptime: int | None = None
+    node: str = Field(
+        description="Node name, e.g. `pve1`.",
+    )
+    status: str | None = Field(
+        default=None,
+        description="`online` or `offline`, as PVE reports it.",
+    )
+    cpu: float | None = Field(
+        default=None,
+        description="Current CPU usage as a fraction (0.0-1.0).",
+    )
+    maxmem: int | None = Field(
+        default=None,
+        description="Total memory in bytes.",
+    )
+    uptime: int | None = Field(
+        default=None,
+        description="Uptime in seconds.",
+    )
 
 
 class PveStorageOut(BaseModel):
-    storage: str
-    type: str
-    content: list[str]
-    active: bool | None = None
-    shared: bool | None = None
-    avail_bytes: int | None = None
-    used_bytes: int | None = None
-    total_bytes: int | None = None
-    pbs_server: str | None = None
-    pbs_datastore: str | None = None
-    pbs_namespace: str | None = None
+    storage: str = Field(
+        description="Storage ID, e.g. `local-lvm`.",
+    )
+    type: str = Field(
+        description="Storage type, e.g. `lvmthin`, `dir`, `zfspool`, `pbs`.",
+    )
+    content: list[str] = Field(
+        description="Content types the storage accepts, e.g. `images`, `rootdir`, `backup`, `snippets`.",
+    )
+    active: bool | None = Field(
+        default=None,
+        description="Whether the storage is active on this node.",
+    )
+    shared: bool | None = Field(
+        default=None,
+        description="Whether the storage is shared between nodes.",
+    )
+    avail_bytes: int | None = Field(
+        default=None,
+        description="Free space in bytes.",
+    )
+    used_bytes: int | None = Field(
+        default=None,
+        description="Used space in bytes.",
+    )
+    total_bytes: int | None = Field(
+        default=None,
+        description="Total size in bytes.",
+    )
+    pbs_server: str | None = Field(
+        default=None,
+        description="For `pbs` storages: the PBS host it points to.",
+    )
+    pbs_datastore: str | None = Field(
+        default=None,
+        description="For `pbs` storages: the PBS datastore.",
+    )
+    pbs_namespace: str | None = Field(
+        default=None,
+        description="For `pbs` storages: the PBS namespace (empty = root).",
+    )
 
 
 class PveGuestOut(BaseModel):
-    vmid: int
-    node: str
-    guest_type: str
-    name: str | None = None
-    status: str | None = None
+    vmid: int = Field(
+        description="VMID.",
+    )
+    node: str = Field(
+        description="Node the guest is on.",
+    )
+    guest_type: str = Field(
+        description="`qemu` (VM) or `lxc` (container).",
+    )
+    name: str | None = Field(
+        default=None,
+        description="Guest name.",
+    )
+    status: str | None = Field(
+        default=None,
+        description="Power state, e.g. `running` or `stopped`.",
+    )
 
 
 class PvePoolOut(BaseModel):
-    poolid: str
-    comment: str | None = None
+    poolid: str = Field(
+        description="Resource pool name.",
+    )
+    comment: str | None = Field(
+        default=None,
+        description="Pool comment from PVE.",
+    )
 
 
 class PveVmidCheckOut(BaseModel):
-    vmid: int
-    free: bool
+    vmid: int = Field(
+        description="The VMID that was checked.",
+    )
+    free: bool = Field(
+        description="Whether no guest uses this VMID.",
+    )
+
+
+# Field meanings follow PVE's own `vzdump` / `/cluster/backup` API docs; the
+# values are passed to PVE unchanged (Python names -> hyphenated wire names).
+_VZDUMP = {
+    "schedule": "When the job runs, as a PVE calendar event, e.g. `daily`, `sat 02:00`, `mon..fri 21:30`.",
+    "storage": "ID of the PVE storage the backups are written to, e.g. a PBS-backed storage like `pbs-main`.",
+    "node": "Only run the job on this PVE node, e.g. `pve1`. Unset = every node runs it for its own guests.",
+    "comment": "Free-text description shown in PVE's backup job list.",
+    "all_guests": "Back up every guest on the cluster (PVE `all`); combine with `exclude` to skip some.",
+    "vmid": "Comma-separated VMIDs to back up, e.g. `100,101,205`. Leave unset when using `all_guests` or `pool`.",
+    "pool": "Back up every guest in this PVE resource pool.",
+    "exclude": "Comma-separated VMIDs to skip (only with `all_guests`), e.g. `999,1000`.",
+    "mode": "Backup mode: `snapshot` (live, no downtime), `suspend` (pauses the guest briefly) or `stop` (shuts the "
+    "guest down for the backup, then restarts it). PVE default: `snapshot`.",
+    "compress": "Compression for file-based (non-PBS) storages: `0` (none), `1`, `gzip`, `lzo` or `zstd`. Ignored "
+    "by PBS storages, which always compress.",
+    "notes_template": "Template for the notes PVE attaches to each backup, e.g. `{{guestname}} on {{node}}`. "
+    "Variables: `{{cluster}}`, `{{guestname}}`, `{{node}}`, `{{vmid}}`. RESURGAM reads these notes to resolve "
+    "workload names.",
+    "mailnotification": "Legacy mail setting: `always` or `failure` (send mail only on errors). Newer PVE versions "
+    "use the notification system instead.",
+    "mailto": "Comma-separated e-mail addresses PVE sends the job report to.",
+    "enabled": "Whether PVE runs the job on its schedule. A disabled job keeps its definition.",
+    "prune_keep_last": "vzdump-level retention: keep the last N backups. The primary place for retention is still "
+    "a PBS Prune Job.",
+    "prune_keep_hourly": "vzdump-level retention: keep the last backup of each of the last N hours.",
+    "prune_keep_daily": "vzdump-level retention: keep the last backup of each of the last N days.",
+    "prune_keep_weekly": "vzdump-level retention: keep the last backup of each of the last N weeks.",
+    "prune_keep_monthly": "vzdump-level retention: keep the last backup of each of the last N months.",
+    "prune_keep_yearly": "vzdump-level retention: keep the last backup of each of the last N years.",
+}
+_VZDUMP_UNSENT = " Omit to leave unchanged."
+_VZDUMP_PRUNE_UPDATE = (
+    " Setting any `prune_keep_*` field rewrites PVE's whole `prune-backups` value, so send the complete set you "
+    "want to keep."
+)
 
 
 class VzdumpJobOut(BaseModel):
@@ -377,31 +568,96 @@ class VzdumpJobOut(BaseModel):
     the only mechanism.
     """
 
-    id: str
-    enabled: bool
-    schedule: str | None = None
-    storage: str | None = None
-    node: str | None = None
-    comment: str | None = None
-    all_guests: bool = False
-    vmid: str | None = None
-    pool: str | None = None
-    exclude: str | None = None
-    mode: str | None = None
-    compress: str | None = None
-    notes_template: str | None = None
-    mailnotification: str | None = None
-    mailto: str | None = None
-    prune_keep_last: int | None = None
-    prune_keep_hourly: int | None = None
-    prune_keep_daily: int | None = None
-    prune_keep_weekly: int | None = None
-    prune_keep_monthly: int | None = None
-    prune_keep_yearly: int | None = None
+    id: str = Field(
+        description="PVE backup job ID, e.g. `backup-1a2b3c4d-5e6f` or `resurgam-<hex>` for jobs RESURGAM created.",
+    )
+    enabled: bool = Field(
+        description="Whether PVE runs the job on its schedule.",
+    )
+    schedule: str | None = Field(
+        default=None,
+        description=_VZDUMP["schedule"],
+    )
+    storage: str | None = Field(
+        default=None,
+        description=_VZDUMP["storage"],
+    )
+    node: str | None = Field(
+        default=None,
+        description=_VZDUMP["node"],
+    )
+    comment: str | None = Field(
+        default=None,
+        description=_VZDUMP["comment"],
+    )
+    all_guests: bool = Field(
+        default=False,
+        description=_VZDUMP["all_guests"],
+    )
+    vmid: str | None = Field(
+        default=None,
+        description=_VZDUMP["vmid"],
+    )
+    pool: str | None = Field(
+        default=None,
+        description=_VZDUMP["pool"],
+    )
+    exclude: str | None = Field(
+        default=None,
+        description=_VZDUMP["exclude"],
+    )
+    mode: str | None = Field(
+        default=None,
+        description=_VZDUMP["mode"],
+    )
+    compress: str | None = Field(
+        default=None,
+        description=_VZDUMP["compress"],
+    )
+    notes_template: str | None = Field(
+        default=None,
+        description=_VZDUMP["notes_template"],
+    )
+    mailnotification: str | None = Field(
+        default=None,
+        description=_VZDUMP["mailnotification"],
+    )
+    mailto: str | None = Field(
+        default=None,
+        description=_VZDUMP["mailto"],
+    )
+    prune_keep_last: int | None = Field(
+        default=None,
+        description=_VZDUMP["prune_keep_last"],
+    )
+    prune_keep_hourly: int | None = Field(
+        default=None,
+        description=_VZDUMP["prune_keep_hourly"],
+    )
+    prune_keep_daily: int | None = Field(
+        default=None,
+        description=_VZDUMP["prune_keep_daily"],
+    )
+    prune_keep_weekly: int | None = Field(
+        default=None,
+        description=_VZDUMP["prune_keep_weekly"],
+    )
+    prune_keep_monthly: int | None = Field(
+        default=None,
+        description=_VZDUMP["prune_keep_monthly"],
+    )
+    prune_keep_yearly: int | None = Field(
+        default=None,
+        description=_VZDUMP["prune_keep_yearly"],
+    )
     # An explicit override only -- a job's default, in-design scope is
     # inherited from its target datastore/namespace, not stored here.
     # `None` means no override is set, not "no customer."
-    customer_id: UUID | None = None
+    customer_id: UUID | None = Field(
+        default=None,
+        description="RESURGAM customer override for this job; null = no override (the customer follows from the job's "
+        "target datastore).",
+    )
     reenable_at: datetime | None = Field(
         default=None,
         description=(
@@ -442,7 +698,7 @@ class BackupJobReenableScheduleRequest(BaseModel):
 
 
 class AssignBackupJobCustomerRequest(BaseModel):
-    customer_id: UUID
+    customer_id: UUID = Field(description="ID of the RESURGAM customer this PVE backup job belongs to.")
 
 
 class VzdumpJobCreateRequest(BaseModel):
@@ -457,26 +713,26 @@ class VzdumpJobCreateRequest(BaseModel):
     rule would be.
     """
 
-    schedule: str | None = None
-    storage: str | None = None
-    node: str | None = None
-    comment: str | None = None
-    all_guests: bool = False
-    vmid: str | None = None
-    pool: str | None = None
-    exclude: str | None = None
-    mode: str | None = None
-    compress: str | None = None
-    notes_template: str | None = None
-    mailnotification: str | None = None
-    mailto: str | None = None
-    enabled: bool = True
-    prune_keep_last: int | None = None
-    prune_keep_hourly: int | None = None
-    prune_keep_daily: int | None = None
-    prune_keep_weekly: int | None = None
-    prune_keep_monthly: int | None = None
-    prune_keep_yearly: int | None = None
+    schedule: str | None = Field(default=None, description=_VZDUMP["schedule"])
+    storage: str | None = Field(default=None, description=_VZDUMP["storage"])
+    node: str | None = Field(default=None, description=_VZDUMP["node"])
+    comment: str | None = Field(default=None, description=_VZDUMP["comment"])
+    all_guests: bool = Field(default=False, description=_VZDUMP["all_guests"])
+    vmid: str | None = Field(default=None, description=_VZDUMP["vmid"])
+    pool: str | None = Field(default=None, description=_VZDUMP["pool"])
+    exclude: str | None = Field(default=None, description=_VZDUMP["exclude"])
+    mode: str | None = Field(default=None, description=_VZDUMP["mode"])
+    compress: str | None = Field(default=None, description=_VZDUMP["compress"])
+    notes_template: str | None = Field(default=None, description=_VZDUMP["notes_template"])
+    mailnotification: str | None = Field(default=None, description=_VZDUMP["mailnotification"])
+    mailto: str | None = Field(default=None, description=_VZDUMP["mailto"])
+    enabled: bool = Field(default=True, description=_VZDUMP["enabled"])
+    prune_keep_last: int | None = Field(default=None, description=_VZDUMP["prune_keep_last"])
+    prune_keep_hourly: int | None = Field(default=None, description=_VZDUMP["prune_keep_hourly"])
+    prune_keep_daily: int | None = Field(default=None, description=_VZDUMP["prune_keep_daily"])
+    prune_keep_weekly: int | None = Field(default=None, description=_VZDUMP["prune_keep_weekly"])
+    prune_keep_monthly: int | None = Field(default=None, description=_VZDUMP["prune_keep_monthly"])
+    prune_keep_yearly: int | None = Field(default=None, description=_VZDUMP["prune_keep_yearly"])
 
 
 class VzdumpJobUpdateRequest(BaseModel):
@@ -494,27 +750,44 @@ class VzdumpJobUpdateRequest(BaseModel):
     with setting any `prune_keep_*` field in the same request.
     """
 
-    schedule: str | None = None
-    storage: str | None = None
-    node: str | None = None
-    comment: str | None = None
-    all_guests: bool | None = None
-    vmid: str | None = None
-    pool: str | None = None
-    exclude: str | None = None
-    mode: str | None = None
-    compress: str | None = None
-    notes_template: str | None = None
-    mailnotification: str | None = None
-    mailto: str | None = None
-    enabled: bool | None = None
-    prune_keep_last: int | None = None
-    prune_keep_hourly: int | None = None
-    prune_keep_daily: int | None = None
-    prune_keep_weekly: int | None = None
-    prune_keep_monthly: int | None = None
-    prune_keep_yearly: int | None = None
-    clear_prune_backups: bool = False
+    schedule: str | None = Field(default=None, description=_VZDUMP["schedule"] + _VZDUMP_UNSENT)
+    storage: str | None = Field(default=None, description=_VZDUMP["storage"] + _VZDUMP_UNSENT)
+    node: str | None = Field(default=None, description=_VZDUMP["node"] + _VZDUMP_UNSENT)
+    comment: str | None = Field(default=None, description=_VZDUMP["comment"] + _VZDUMP_UNSENT)
+    all_guests: bool | None = Field(default=None, description=_VZDUMP["all_guests"] + _VZDUMP_UNSENT)
+    vmid: str | None = Field(default=None, description=_VZDUMP["vmid"] + _VZDUMP_UNSENT)
+    pool: str | None = Field(default=None, description=_VZDUMP["pool"] + _VZDUMP_UNSENT)
+    exclude: str | None = Field(default=None, description=_VZDUMP["exclude"] + _VZDUMP_UNSENT)
+    mode: str | None = Field(default=None, description=_VZDUMP["mode"] + _VZDUMP_UNSENT)
+    compress: str | None = Field(default=None, description=_VZDUMP["compress"] + _VZDUMP_UNSENT)
+    notes_template: str | None = Field(default=None, description=_VZDUMP["notes_template"] + _VZDUMP_UNSENT)
+    mailnotification: str | None = Field(default=None, description=_VZDUMP["mailnotification"] + _VZDUMP_UNSENT)
+    mailto: str | None = Field(default=None, description=_VZDUMP["mailto"] + _VZDUMP_UNSENT)
+    enabled: bool | None = Field(default=None, description=_VZDUMP["enabled"] + _VZDUMP_UNSENT)
+    prune_keep_last: int | None = Field(
+        default=None, description=_VZDUMP["prune_keep_last"] + _VZDUMP_UNSENT + _VZDUMP_PRUNE_UPDATE
+    )
+    prune_keep_hourly: int | None = Field(
+        default=None, description=_VZDUMP["prune_keep_hourly"] + _VZDUMP_UNSENT + _VZDUMP_PRUNE_UPDATE
+    )
+    prune_keep_daily: int | None = Field(
+        default=None, description=_VZDUMP["prune_keep_daily"] + _VZDUMP_UNSENT + _VZDUMP_PRUNE_UPDATE
+    )
+    prune_keep_weekly: int | None = Field(
+        default=None, description=_VZDUMP["prune_keep_weekly"] + _VZDUMP_UNSENT + _VZDUMP_PRUNE_UPDATE
+    )
+    prune_keep_monthly: int | None = Field(
+        default=None, description=_VZDUMP["prune_keep_monthly"] + _VZDUMP_UNSENT + _VZDUMP_PRUNE_UPDATE
+    )
+    prune_keep_yearly: int | None = Field(
+        default=None, description=_VZDUMP["prune_keep_yearly"] + _VZDUMP_UNSENT + _VZDUMP_PRUNE_UPDATE
+    )
+    clear_prune_backups: bool = Field(
+        default=False,
+        description="Remove the job's vzdump-level retention entirely (PVE `delete=prune-backups`), leaving "
+        "retention to the PBS Prune Job. When `true`, every other field in the request is ignored; do not "
+        "combine with `prune_keep_*`.",
+    )
 
 
 class PveCapabilitiesOut(BaseModel):
@@ -525,5 +798,9 @@ class PveCapabilitiesOut(BaseModel):
     don't always predict a real write's success).
     """
 
-    can_read: bool
-    can_write: bool
+    can_read: bool = Field(
+        description="The cluster's token may read vzdump job definitions.",
+    )
+    can_write: bool = Field(
+        description="The cluster's token may create, change and delete vzdump jobs.",
+    )

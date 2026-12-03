@@ -7,9 +7,16 @@ from resurgam_api.models.identity import RoleKey, ScopeType
 
 
 class UserCreateRequest(BaseModel):
-    email: str
-    display_name: str
-    password: str = Field(min_length=8)
+    email: str = Field(
+        description="E-mail address the user logs in with; must be unique (409 `email_taken`).",
+    )
+    display_name: str = Field(
+        description="Name shown in RESURGAM, e.g. `Jane Doe`.",
+    )
+    password: str = Field(
+        min_length=8,
+        description="Password for local login, at least 8 characters. Stored only as a hash.",
+    )
     mfa_required: bool = Field(
         default=False,
         description="Require MFA from the start: the first login goes through setting up an authenticator app "
@@ -34,23 +41,48 @@ class SetUserPasswordRequest(BaseModel):
 
 
 class UserRoleAssignmentOut(BaseModel):
-    id: UUID
-    role: RoleKey
-    scope_type: ScopeType
-    scope_id: UUID | None
-    source: str
+    id: UUID = Field(
+        description="ID of this role assignment (used to remove it).",
+    )
+    role: RoleKey = Field(
+        description="Role key: `viewer`, `backup_operator`, `restore_operator`, `customer_admin`, `auditor` or "
+        "`platform_admin`.",
+    )
+    scope_type: ScopeType = Field(
+        description="Where the role applies: `global`, `customer`, `pbs_instance`, `datastore` or `pve_cluster`.",
+    )
+    scope_id: UUID | None = Field(
+        description="ID of the scoped object; null for `global`.",
+    )
+    source: str = Field(
+        description="`manual` (set in RESURGAM) or `oidc` (synced from the identity provider's groups at each SSO login).",
+    )
 
 
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID
-    email: str
-    display_name: str
-    is_breakglass: bool
-    disabled: bool
-    has_password: bool
-    created_at: datetime
+    id: UUID = Field(
+        description="User ID.",
+    )
+    email: str = Field(
+        description="E-mail address (login name for local accounts).",
+    )
+    display_name: str = Field(
+        description="Name shown in RESURGAM.",
+    )
+    is_breakglass: bool = Field(
+        description="Whether this is the break-glass account.",
+    )
+    disabled: bool = Field(
+        description="Whether the account is disabled (cannot log in or use API tokens).",
+    )
+    has_password: bool = Field(
+        description="Whether the account has a local password (false for SSO-only and break-glass accounts).",
+    )
+    created_at: datetime = Field(
+        description="When the account was created.",
+    )
     mfa_required: bool = Field(
         default=False, description="Whether an administrator requires MFA for this account (local accounts only)."
     )
@@ -78,13 +110,27 @@ class UserOut(BaseModel):
 
 
 class AssignRoleRequest(BaseModel):
-    role: RoleKey
-    scope_type: ScopeType
-    scope_id: UUID | None = None
+    role: RoleKey = Field(
+        description="Role to grant: `viewer` (read-only), `backup_operator` (backup administration), `restore_operator` "
+        "(restores, file restores, Recovery Lab), `customer_admin` (a customer's own admin tasks), `auditor` "
+        "(audit and compliance read access) or `platform_admin` (everything; only meaningful with `global` "
+        "scope).",
+    )
+    scope_type: ScopeType = Field(
+        description="Where the role applies: `global` (everything), `customer`, `pbs_instance`, `datastore` or "
+        "`pve_cluster`. Customer-scoped data access is checked against `customer` scopes.",
+    )
+    scope_id: UUID | None = Field(
+        default=None,
+        description="ID of the customer, PBS instance, datastore or PVE cluster named by `scope_type`; `null` for "
+        "`global`.",
+    )
 
 
 class UnassignRoleRequest(BaseModel):
-    assignment_id: UUID
+    assignment_id: UUID = Field(
+        description="ID of the role assignment to remove (from `GET /users/{user_id}/role-assignments`).",
+    )
 
 
 class MfaPolicyOut(BaseModel):

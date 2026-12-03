@@ -60,6 +60,10 @@ def get_customer_in_scope_or_404(db: Session, customer_id: uuid.UUID, user: Auth
 def create_customer(
     body: CustomerCreateRequest, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
 ) -> CustomerOut:
+    """Creates a customer (tenant). `slug`, `debitor_number` and `match_code` must each be unique (409
+    `customer_slug_taken` / `customer_debitor_number_taken` / `customer_match_code_taken`). Requires
+    `platform_admin`; audited as `customer_created`.
+    """
     if db.query(Customer).filter_by(slug=body.slug).one_or_none() is not None:
         raise ResurgamApiError(
             code="customer_slug_taken", message=f"Slug {body.slug!r} is already in use.", status_code=409
@@ -103,6 +107,9 @@ def create_customer(
 def list_customers(
     db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
 ) -> list[CustomerOut]:
+    """Customers sorted by name. Platform admins see all; other users only the customers they hold a customer-scoped
+    role for.
+    """
     visible = visible_customer_ids(user)
     query = db.query(Customer).order_by(Customer.name)
     if visible is not None:
@@ -136,7 +143,11 @@ def export_customers(db: Session = Depends(get_db), _user=Depends(_require_platf
 @router.post("/import", response_model=CustomerImportResult)
 def import_customers(
     request: Request,
-    file: UploadFile = File(...),
+    file: UploadFile = File(
+        ...,
+        description="UTF-8 CSV file (a BOM is tolerated) with the header columns `name`, `slug`, "
+        "`debitor_number`, `match_code` (extra columns such as `disabled` from the export are ignored).",
+    ),
     db: Session = Depends(get_db),
     user=Depends(_require_platform_admin),
 ) -> CustomerImportResult:
@@ -236,6 +247,9 @@ def import_customers(
 def get_customer(
     customer_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
 ) -> CustomerOut:
+    """One customer. Any authenticated user; non-admins see only customers they hold a customer-scoped role for (404
+    otherwise).
+    """
     return CustomerOut.model_validate(get_customer_in_scope_or_404(db, customer_id, user))
 
 
@@ -247,6 +261,11 @@ def update_customer(
     db: Session = Depends(get_db),
     user=Depends(_require_platform_admin),
 ) -> CustomerOut:
+    """Changes a customer's name, debitor number, match code or report-retention override (omitted fields stay; the
+    slug never changes). 409 on a debitor number or match code used by another customer, 400
+    `report_retention_below_floor` if the retention is below the platform floor. Requires `platform_admin`;
+    audited as `customer_updated`.
+    """
     customer = db.get(Customer, customer_id)
     if customer is None:
         raise ResurgamApiError(code="not_found", message="Customer not found.", status_code=404)
@@ -310,6 +329,9 @@ def update_customer(
 def disable_customer(
     customer_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
 ) -> CustomerOut:
+    """Marks a customer as disabled. Its data, assignments and backups stay untouched; it is only flagged (and left
+    out of active-customer views). Requires `platform_admin`; audited as `customer_disabled`.
+    """
     customer = db.get(Customer, customer_id)
     if customer is None:
         raise ResurgamApiError(code="not_found", message="Customer not found.", status_code=404)
@@ -324,6 +346,7 @@ def disable_customer(
 def enable_customer(
     customer_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
 ) -> CustomerOut:
+    """Clears a customer's disabled flag. Requires `platform_admin`; audited as `customer_enabled`."""
     customer = db.get(Customer, customer_id)
     if customer is None:
         raise ResurgamApiError(code="not_found", message="Customer not found.", status_code=404)

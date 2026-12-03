@@ -358,6 +358,9 @@ def create_restore_plan(
 def list_restore_plans(
     db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
 ) -> list[RestorePlanOut]:
+    """Guided restore plans, newest first, with checks, generated command, approval and execution state. Platform
+    admins see all; other users only plans of customers they hold a customer-scoped role for.
+    """
     query = db.query(RestorePlan)
     visible = visible_customer_ids(user)
     if visible is not None:
@@ -370,6 +373,9 @@ def list_restore_plans(
 def get_restore_plan(
     plan_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
 ) -> RestorePlanOut:
+    """One guided restore plan with its checks, generated command, approval and execution state. Any authenticated
+    user with a role for its customer (404 otherwise).
+    """
     plan = _get_plan_or_404(db, plan_id, user)
     return RestorePlanOut.model_validate(plan)
 

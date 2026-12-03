@@ -23,9 +23,25 @@ LabNetworkMode = Literal["dhcp", "static"]
 
 
 class ApplicationGroupMemberIn(BaseModel):
-    backup_group_id: UUID
-    startup_order: int = 0
-    check_types: list[CheckType] = Field(default_factory=list)
+    backup_group_id: UUID = Field(
+        description="ID of the backup group (VM) to restore and test as this member. Only VMs are supported in Recovery "
+        "Lab runs.",
+    )
+    startup_order: int = Field(
+        default=0,
+        description="Boot order within a lab run: a member starts only after every member with a lower number has booted."
+        " Default 0; equal numbers may start together.",
+    )
+    check_types: list[CheckType] = Field(
+        default_factory=list,
+        description="Health checks a Recovery Lab run performs on this member once it boots: `guest_agent` (the QEMU "
+        "guest agent answers -- checked by the backend through PVE), `icmp` (ping), `arp` (answers ARP on the"
+        " lab network, works through guest firewalls that block ping), `tcp_port` (TCP connect, port 22), "
+        "`http` (any HTTP response on port 80), `https` (TLS + HTTP on 443, certificate not verified), `dns` "
+        "(TCP connect to port 53), `tls_handshake` (bare TLS handshake on 443), `ssh_banner` (SSH banner on "
+        "22) and `nmap_scan` (scan of the 100 most common ports, as evidence). All but `guest_agent` are run "
+        "by the probe appliance and need the member's IP (`expected_ip` or learned via the guest agent).",
+    )
     expected_ip: str | None = Field(
         default=None,
         description="This member's known IP, if static -- skips guest-agent-based IP discovery. Null resolves dynamically once the member boots.",
@@ -60,9 +76,20 @@ class ApplicationGroupMemberOut(BaseModel):
 
 
 class ApplicationGroupCreateRequest(BaseModel):
-    customer_id: UUID
-    name: str = Field(min_length=1, max_length=200)
-    members: list[ApplicationGroupMemberIn] = Field(default_factory=list)
+    customer_id: UUID = Field(
+        description="ID of the customer this group belongs to. Needs `restore_operator` for that customer (or "
+        "`platform_admin`).",
+    )
+    name: str = Field(
+        min_length=1,
+        max_length=200,
+        description="Name of the application group, e.g. `ERP stack`.",
+    )
+    members: list[ApplicationGroupMemberIn] = Field(
+        default_factory=list,
+        description="VMs that are restored and tested together in each lab run (may be empty at first; a run needs at "
+        "least one).",
+    )
     lab_network_mode: LabNetworkMode = Field(
         default="dhcp",
         description="Whether this group's probe appliance serves DHCP on its own Lab-VNet subnet ('dhcp') or every member is expected to have a fixed static IP ('static').",
@@ -133,30 +160,89 @@ def _validate_lab_schedule(
 
 
 class ApplicationGroupUpdateRequest(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=200)
-    members: list[ApplicationGroupMemberIn] | None = None
-    lab_network_mode: LabNetworkMode | None = None
-    lab_subnet_cidr: str | None = None
-    lab_gateway_ip: str | None = None
-    lab_dns_ip: str | None = None
-    lab_dhcp_range_start: str | None = None
-    lab_dhcp_range_end: str | None = None
+    name: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=200,
+        description="New name. Omit to leave unchanged.",
+    )
+    members: list[ApplicationGroupMemberIn] | None = Field(
+        default=None,
+        description="The complete new member list; replaces the current one (members are matched by `backup_group_id`, so"
+        " kept members keep their run history). Removing a member that has lab run history fails with 409 "
+        "`application_group_member_has_runs`. Omit to leave unchanged.",
+    )
+    lab_network_mode: LabNetworkMode | None = Field(
+        default=None,
+        description="Whether this group's probe appliance serves DHCP on its own Lab-VNet subnet (`dhcp`) or every member"
+        " is expected to have a fixed static IP (`static`). Omit to leave unchanged.",
+    )
+    lab_subnet_cidr: str | None = Field(
+        default=None,
+        description="The probe appliance's own net0 subnet for this group's Lab runs, e.g. `10.99.0.0/24`. Required for "
+        "any network-tier (Level 2/3) check. Omit to leave unchanged.",
+    )
+    lab_gateway_ip: str | None = Field(
+        default=None,
+        description="The probe appliance's own static IP on that subnet -- it acts as gateway/DHCP/firewall/SNAT for it, "
+        "never PVE. Omit to leave unchanged.",
+    )
+    lab_dns_ip: str | None = Field(
+        default=None,
+        description="DNS server handed to members via the appliance's DHCP. Defaults to the appliance's own gateway IP if"
+        " unset. Omit to leave unchanged.",
+    )
+    lab_dhcp_range_start: str | None = Field(
+        default=None,
+        description="First address the appliance's DHCP server hands out. Omit to leave unchanged.",
+    )
+    lab_dhcp_range_end: str | None = Field(
+        default=None,
+        description="Last address the appliance's DHCP server hands out. Omit to leave unchanged.",
+    )
 
-    lab_schedule_enabled: bool | None = None
-    lab_schedule_interval_hours: int | None = None
-    lab_schedule_pve_cluster_id: UUID | None = None
-    lab_schedule_target_node: str | None = None
-    lab_schedule_target_storage: str | None = None
+    lab_schedule_enabled: bool | None = Field(
+        default=None,
+        description="Whether this group runs Recovery Lab automatically every `lab_schedule_interval_hours`. Enabling "
+        "needs the interval, cluster, node and storage set (400 `invalid_lab_schedule`); disabling clears the"
+        " next due time. Omit to leave unchanged.",
+    )
+    lab_schedule_interval_hours: int | None = Field(
+        default=None,
+        description="Hours between automatic runs. Omit to leave unchanged.",
+    )
+    lab_schedule_pve_cluster_id: UUID | None = Field(
+        default=None,
+        description="The lab-enabled PVE cluster automatic runs use. Omit to leave unchanged.",
+    )
+    lab_schedule_target_node: str | None = Field(
+        default=None,
+        description="The PVE node every automatic run's members boot on. Omit to leave unchanged.",
+    )
+    lab_schedule_target_storage: str | None = Field(
+        default=None,
+        description="The PVE storage every automatic run's members boot on. Omit to leave unchanged.",
+    )
 
 
 class ApplicationGroupOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID
-    customer_id: UUID
-    name: str
-    created_at: datetime
-    members: list[ApplicationGroupMemberOut]
+    id: UUID = Field(
+        description="Application group ID.",
+    )
+    customer_id: UUID = Field(
+        description="Customer the group belongs to.",
+    )
+    name: str = Field(
+        description="Group name.",
+    )
+    created_at: datetime = Field(
+        description="When the group was created.",
+    )
+    members: list[ApplicationGroupMemberOut] = Field(
+        description="The VMs tested together, with startup order and checks.",
+    )
     lab_network_mode: str = Field(
         description="Whether this group's probe appliance serves DHCP on its own Lab-VNet subnet ('dhcp') or every member is expected to have a fixed static IP ('static')."
     )

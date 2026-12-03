@@ -29,6 +29,13 @@ class SetupCompleteRequest(BaseModel):
     very first account, since nothing can call the authenticated version
     before any admin exists."""
 
-    email: str
-    display_name: str
-    password: str = Field(min_length=8)
+    email: str = Field(
+        description="E-mail address of the first platform admin; used to log in.",
+    )
+    display_name: str = Field(
+        description="Name shown in RESURGAM for the first platform admin.",
+    )
+    password: str = Field(
+        min_length=8,
+        description="Password for local login, at least 8 characters. Stored only as a hash.",
+    )

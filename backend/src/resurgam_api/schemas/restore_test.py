@@ -6,62 +6,132 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class RestoreTestPlanCreateRequest(BaseModel):
-    application_group_id: UUID
-    pve_cluster_id: UUID
+    application_group_id: UUID = Field(
+        description="ID of the application group to test. Needs `restore_operator` for its customer (or "
+        "`platform_admin`).",
+    )
+    pve_cluster_id: UUID = Field(
+        description="ID of a lab-enabled PVE cluster (`is_lab_compute`) with a probe appliance template (400 "
+        "`not_a_lab_cluster` / `lab_appliance_template_not_configured`).",
+    )
     # Shared target node/storage for every member in this first pass --
     # required for a Simple-zone cluster (every member must land on the
     # same node anyway); an admin-configured cluster-spanning zone could
     # in principle place members independently, but that's not exposed
     # here yet (see `restore_test/execution.py`'s docstrings).
-    target_node: str
-    target_storage: str
+    target_node: str = Field(
+        description="PVE node every member is restored and booted on, e.g. `pve1`.",
+    )
+    target_storage: str = Field(
+        description="PVE storage the members' temporary disks go to, e.g. `local-lvm`.",
+    )
 
 
 class ProbeResultEntry(BaseModel):
-    check_type: str
-    status: Literal["pass", "fail"]
-    detail: str | None = None
-    checked_at: datetime
+    check_type: str = Field(
+        description="Which check this result is for, e.g. `icmp` or `tcp_port` (see the member's `check_types`).",
+    )
+    status: Literal["pass", "fail"] = Field(
+        description="`pass` or `fail`.",
+    )
+    detail: str | None = Field(
+        default=None,
+        description="Short evidence or error text, e.g. the open ports of an `nmap_scan`.",
+    )
+    checked_at: datetime = Field(
+        description="When the check ran (ISO 8601 with time zone).",
+    )
 
 
 class RestoreTestPlanMemberOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID
-    application_group_member_id: UUID
-    backup_snapshot_id: UUID
-    target_vmid: int
-    target_node: str
-    target_storage: str
-    upid: str | None
-    member_status: str
-    probe_results: list[ProbeResultEntry]
+    id: UUID = Field(
+        description="ID of this run member.",
+    )
+    application_group_member_id: UUID = Field(
+        description="Application group member this entry tests.",
+    )
+    backup_snapshot_id: UUID = Field(
+        description="Snapshot restored for this member.",
+    )
+    target_vmid: int = Field(
+        description="VMID of the temporary lab VM.",
+    )
+    target_node: str = Field(
+        description="PVE node it runs on.",
+    )
+    target_storage: str = Field(
+        description="PVE storage used for it.",
+    )
+    upid: str | None = Field(
+        description="PVE task ID, if a PVE task was involved.",
+    )
+    member_status: str = Field(
+        description="`pending`, `queued`, `mounting`, `booting`, `probing`, `passed` or `failed`.",
+    )
+    probe_results: list[ProbeResultEntry] = Field(
+        description="Result of each check (`check_type`, `status`, `detail`, `checked_at`).",
+    )
     resolved_ip: str | None = Field(
         default=None,
         description="This member's real IP once resolved (static ApplicationGroupMember.expected_ip, "
         "or learned via the guest agent) -- null until Level 1 (guest_agent) succeeds and IP discovery runs.",
     )
-    started_at: datetime | None
-    completed_at: datetime | None
-    error: str | None
+    started_at: datetime | None = Field(
+        description="When this member's restore started.",
+    )
+    completed_at: datetime | None = Field(
+        description="When its checks finished.",
+    )
+    error: str | None = Field(
+        description="Error text if the member failed.",
+    )
 
 
 class RestoreTestPlanOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID
-    created_at: datetime
-    application_group_id: UUID
-    customer_id: UUID | None
-    pve_cluster_id: UUID
-    vnet_name: str
-    appliance_vmid: int | None
-    status: str
-    created_by_user_id: UUID | None
-    requested_at: datetime | None
-    completed_at: datetime | None
-    error: str | None
-    members: list[RestoreTestPlanMemberOut]
+    id: UUID = Field(
+        description="Lab run ID.",
+    )
+    created_at: datetime = Field(
+        description="When the run was created.",
+    )
+    application_group_id: UUID = Field(
+        description="Application group tested.",
+    )
+    customer_id: UUID | None = Field(
+        description="Customer of that group.",
+    )
+    pve_cluster_id: UUID = Field(
+        description="Lab cluster the run uses.",
+    )
+    vnet_name: str = Field(
+        description="Name of the run's own isolated SDN VNet.",
+    )
+    appliance_vmid: int | None = Field(
+        description="VMID of the run's probe appliance, once cloned.",
+    )
+    status: str = Field(
+        description="`planned`, `provisioning_appliance`, `running`, `passed` (all members passed), `partial`, `failed`, "
+        "`cleaning_up` or `completed` (cleaned up).",
+    )
+    created_by_user_id: UUID | None = Field(
+        description="User who created the run; null for scheduled runs.",
+    )
+    requested_at: datetime | None = Field(
+        description="When execution was requested.",
+    )
+    completed_at: datetime | None = Field(
+        description="When the run finished.",
+    )
+    error: str | None = Field(
+        description="Error text if the run failed.",
+    )
+    members: list[RestoreTestPlanMemberOut] = Field(
+        description="Per-member state, in startup order.",
+    )
 
 
 class RestoreTestPlanExecuteOut(BaseModel):
@@ -69,8 +139,13 @@ class RestoreTestPlanExecuteOut(BaseModel):
     exactly once -- never persisted, never returned again by `GET`.
     """
 
-    plan: RestoreTestPlanOut
-    appliance_run_token: str
+    plan: RestoreTestPlanOut = Field(
+        description="The run, now executing.",
+    )
+    appliance_run_token: str = Field(
+        description="Bearer token the probe appliance uses for this run's callbacks. Returned only here, once; only a "
+        "hash is stored.",
+    )
 
 
 class ProbeResultSubmission(BaseModel):
@@ -79,8 +154,14 @@ class ProbeResultSubmission(BaseModel):
     session (see `restore_test/execution.py`'s token hashing).
     """
 
-    member_id: UUID
-    results: list[ProbeResultEntry] = Field(min_length=1)
+    member_id: UUID = Field(
+        description="ID of the lab run member (from `GET /lab-runs/{id}/probe-targets`) the results are for.",
+    )
+    results: list[ProbeResultEntry] = Field(
+        min_length=1,
+        description="One or more check results; merged into the member's existing results (a newer result for the same "
+        "check replaces the older one).",
+    )
 
 
 class ProbeTargetOut(BaseModel):

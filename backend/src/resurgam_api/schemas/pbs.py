@@ -119,13 +119,27 @@ class PbsInstanceUpdateRequest(BaseModel):
 class PbsInstanceOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID
-    display_name: str
-    location: str | None
-    host: str
-    port: int
-    tls_trust_mode: TlsTrustMode
-    tls_fingerprint_sha256: str | None
+    id: UUID = Field(
+        description="ID in RESURGAM.",
+    )
+    display_name: str = Field(
+        description="Name shown in RESURGAM.",
+    )
+    location: str | None = Field(
+        description="Optional free-text location, e.g. `Datacenter A, rack 3`.",
+    )
+    host: str = Field(
+        description="Host name or IP address RESURGAM connects to.",
+    )
+    port: int = Field(
+        description="API port.",
+    )
+    tls_trust_mode: TlsTrustMode = Field(
+        description="`ca` (system CA store) or `fingerprint` (pinned certificate).",
+    )
+    tls_fingerprint_sha256: str | None = Field(
+        description="Pinned SHA-256 certificate fingerprint (`fingerprint` mode only).",
+    )
     token_id: str | None = Field(
         default=None,
         description="ID of the stored API token (`user@realm!tokenname`), derived from the stored token. Not "
@@ -137,7 +151,9 @@ class PbsInstanceOut(BaseModel):
         "configuration backup (secrets are never exported). Such a connection reports `auth_failed` (secret not "
         "set) and is skipped by the Collector until the secret is entered via edit (`token_secret`).",
     )
-    version: str | None
+    version: str | None = Field(
+        description="Server version reported at the last successful connection test or heartbeat.",
+    )
     last_health_check_at: datetime | None = Field(
         description="When the last connection check (test or heartbeat) ran -- the 'last heartbeat'."
     )
@@ -145,14 +161,18 @@ class PbsInstanceOut(BaseModel):
         description="Classified result of the last connection check: ok, unreachable, tls_mismatch, auth_failed, "
         "missing_privileges, or unknown (never checked)."
     )
-    last_collector_sync_at: datetime | None
+    last_collector_sync_at: datetime | None = Field(
+        description="When the collector last synced this instance's inventory.",
+    )
     server_timezone: str | None = Field(
         default=None,
         description="The PBS server's own timezone (IANA name, e.g. `Europe/Zurich`), read by every Collector "
         "sync. PBS prune rules count days and hours in this zone, so scheduled File Indexing uses it to pick the "
         "snapshot `keep-daily` will keep. Null until the first successful sync; read-only.",
     )
-    disabled: bool
+    disabled: bool = Field(
+        description="Whether the entry is disabled in RESURGAM (skipped by the connection heartbeat).",
+    )
     instant_recoveries_reading: list[str] = Field(
         default_factory=list,
         description=(
@@ -231,31 +251,102 @@ class PbsCapabilitiesOut(BaseModel):
 
 
 class PruneJobOut(BaseModel):
-    id: str
-    store: str
-    schedule: str | None = None
-    ns: str | None = None
-    keep_last: int | None = None
-    keep_hourly: int | None = None
-    keep_daily: int | None = None
-    keep_weekly: int | None = None
-    keep_monthly: int | None = None
-    keep_yearly: int | None = None
-    disable: bool = False
-    comment: str | None = None
+    id: str = Field(
+        description="PBS prune job ID, e.g. `resurgam-<hex>` for jobs RESURGAM created.",
+    )
+    store: str = Field(
+        description="Datastore the job prunes.",
+    )
+    schedule: str | None = Field(
+        default=None,
+        description="PBS calendar event, e.g. `daily`.",
+    )
+    ns: str | None = Field(
+        default=None,
+        description="Namespace the job prunes; null/empty = root.",
+    )
+    keep_last: int | None = Field(
+        default=None,
+        description="Retention (PBS `keep-last`): the N most recent backups; null = rule not used.",
+    )
+    keep_hourly: int | None = Field(
+        default=None,
+        description="Retention (PBS `keep-hourly`): one backup per hour for N hours; null = rule not used.",
+    )
+    keep_daily: int | None = Field(
+        default=None,
+        description="Retention (PBS `keep-daily`): one backup per day for N days; null = rule not used.",
+    )
+    keep_weekly: int | None = Field(
+        default=None,
+        description="Retention (PBS `keep-weekly`): one backup per week for N weeks; null = rule not used.",
+    )
+    keep_monthly: int | None = Field(
+        default=None,
+        description="Retention (PBS `keep-monthly`): one backup per month for N months; null = rule not used.",
+    )
+    keep_yearly: int | None = Field(
+        default=None,
+        description="Retention (PBS `keep-yearly`): one backup per year for N years; null = rule not used.",
+    )
+    disable: bool = Field(
+        default=False,
+        description="Whether the job's schedule is paused.",
+    )
+    comment: str | None = Field(
+        default=None,
+        description="Free-text comment from PBS.",
+    )
 
 
 class PruneJobCreateRequest(BaseModel):
-    schedule: str | None = None
-    ns: str | None = None
-    keep_last: int | None = None
-    keep_hourly: int | None = None
-    keep_daily: int | None = None
-    keep_weekly: int | None = None
-    keep_monthly: int | None = None
-    keep_yearly: int | None = None
-    disable: bool = False
-    comment: str | None = None
+    schedule: str | None = Field(
+        default=None,
+        description="PBS calendar event, e.g. `daily`, `21:00` or `sat 03:30`. PBS requires a schedule for prune jobs.",
+    )
+    ns: str | None = Field(
+        default=None,
+        description="Namespace on this datastore, e.g. `customer-a/prod`. Empty or unset = the root namespace. The job "
+        "prunes this namespace.",
+    )
+    keep_last: int | None = Field(
+        default=None,
+        description="Retention (PBS prune option `keep-last`): keep the N most recent backups. Unset = this rule is not "
+        "used.",
+    )
+    keep_hourly: int | None = Field(
+        default=None,
+        description="Retention (PBS prune option `keep-hourly`): keep the newest backup of each of the last N hours. "
+        "Unset = this rule is not used.",
+    )
+    keep_daily: int | None = Field(
+        default=None,
+        description="Retention (PBS prune option `keep-daily`): keep the newest backup of each of the last N days. Unset "
+        "= this rule is not used.",
+    )
+    keep_weekly: int | None = Field(
+        default=None,
+        description="Retention (PBS prune option `keep-weekly`): keep the newest backup of each of the last N weeks. "
+        "Unset = this rule is not used.",
+    )
+    keep_monthly: int | None = Field(
+        default=None,
+        description="Retention (PBS prune option `keep-monthly`): keep the newest backup of each of the last N months. "
+        "Unset = this rule is not used.",
+    )
+    keep_yearly: int | None = Field(
+        default=None,
+        description="Retention (PBS prune option `keep-yearly`): keep the newest backup of each of the last N years. "
+        "Unset = this rule is not used.",
+    )
+    disable: bool = Field(
+        default=False,
+        description="Create the job paused: `true` = the schedule does not run until re-enabled. Default `false`.",
+    )
+    comment: str | None = Field(
+        default=None,
+        description="Free-text comment shown in PBS.",
+    )
 
 
 _CLEAR_HINT = "Omit to leave unchanged; send `null` (or an empty string) to remove the value on PBS."
@@ -294,21 +385,59 @@ class VerifyJobOut(BaseModel):
     genuinely has one).
     """
 
-    id: str
-    store: str
-    schedule: str | None = None
-    ns: str | None = None
-    outdated_after: int | None = None
-    ignore_verified: bool | None = None
-    comment: str | None = None
+    id: str = Field(
+        description="PBS verify job ID.",
+    )
+    store: str = Field(
+        description="Datastore the job verifies.",
+    )
+    schedule: str | None = Field(
+        default=None,
+        description="PBS calendar event; null = manual only.",
+    )
+    ns: str | None = Field(
+        default=None,
+        description="Namespace the job verifies; null/empty = root.",
+    )
+    outdated_after: int | None = Field(
+        default=None,
+        description="Days after which a verification counts as outdated; null = never.",
+    )
+    ignore_verified: bool | None = Field(
+        default=None,
+        description="Whether already verified (not outdated) snapshots are skipped.",
+    )
+    comment: str | None = Field(
+        default=None,
+        description="Free-text comment from PBS.",
+    )
 
 
 class VerifyJobCreateRequest(BaseModel):
-    schedule: str | None = None
-    ns: str | None = None
-    outdated_after: int | None = None
-    ignore_verified: bool | None = None
-    comment: str | None = None
+    schedule: str | None = Field(
+        default=None,
+        description="PBS calendar event, e.g. `daily`, `21:00` or `sat 03:30`. Unset = the job only runs when started "
+        "manually.",
+    )
+    ns: str | None = Field(
+        default=None,
+        description="Namespace on this datastore, e.g. `customer-a/prod`. Empty or unset = the root namespace. The job "
+        "verifies this namespace.",
+    )
+    outdated_after: int | None = Field(
+        default=None,
+        description="Days after which a snapshot's last verification counts as outdated and is verified again (only with "
+        "`ignore_verified`). Unset = PBS default (never outdated).",
+    )
+    ignore_verified: bool | None = Field(
+        default=None,
+        description="`true`: skip snapshots that were already verified successfully (and are not outdated). Unset = PBS "
+        "default.",
+    )
+    comment: str | None = Field(
+        default=None,
+        description="Free-text comment shown in PBS.",
+    )
 
 
 class VerifyJobUpdateRequest(BaseModel):
@@ -338,22 +467,56 @@ class RemoteOut(BaseModel):
     on the wire) and RESURGAM never persists it either (docs/adr/0023-backup-and-maintenance-job-administration).
     """
 
-    name: str
-    host: str
-    auth_id: str | None = None
-    port: int | None = None
-    fingerprint: str | None = None
-    comment: str | None = None
+    name: str = Field(
+        description="Name of the remote on this PBS.",
+    )
+    host: str = Field(
+        description="Host name or IP address of the other PBS.",
+    )
+    auth_id: str | None = Field(
+        default=None,
+        description="User or API token the remote logs in as.",
+    )
+    port: int | None = Field(
+        default=None,
+        description="API port of the other PBS; null = 8007.",
+    )
+    fingerprint: str | None = Field(
+        default=None,
+        description="Pinned SHA-256 certificate fingerprint of the other PBS, if set.",
+    )
+    comment: str | None = Field(
+        default=None,
+        description="Free-text comment from PBS.",
+    )
 
 
 class RemoteCreateRequest(BaseModel):
-    name: str
-    host: str
-    auth_id: str
-    password: str
-    port: int | None = None
-    fingerprint: str | None = None
-    comment: str | None = None
+    name: str = Field(
+        description="Name of the new remote on this PBS, e.g. `pbs-offsite`; sync jobs refer to it.",
+    )
+    host: str = Field(
+        description="Host name or IP address of the other PBS, e.g. `192.168.10.25`.",
+    )
+    auth_id: str = Field(
+        description="User or API token on the other PBS that sync jobs log in as, e.g. `sync@pbs` or `sync@pbs!pull`.",
+    )
+    password: str = Field(
+        description="Password or token secret for `auth_id`. Passed to PBS only; RESURGAM never stores it.",
+    )
+    port: int | None = Field(
+        default=None,
+        description="API port of the other PBS. Unset = 8007.",
+    )
+    fingerprint: str | None = Field(
+        default=None,
+        description="SHA-256 fingerprint of the other PBS's certificate (`aa:bb:...`). Needed when its certificate is "
+        "self-signed.",
+    )
+    comment: str | None = Field(
+        default=None,
+        description="Free-text comment shown in PBS.",
+    )
 
 
 class RemoteUpdateRequest(BaseModel):
@@ -362,12 +525,31 @@ class RemoteUpdateRequest(BaseModel):
     RESURGAM still never persists it (see `RemoteOut`).
     """
 
-    host: str | None = None
-    auth_id: str | None = None
-    password: str | None = None
-    port: int | None = None
-    fingerprint: str | None = None
-    comment: str | None = None
+    host: str | None = Field(
+        default=None,
+        description="New host name or IP address of the other PBS. Omit to leave unchanged.",
+    )
+    auth_id: str | None = Field(
+        default=None,
+        description="New user or API token sync jobs log in as. Omit to leave unchanged.",
+    )
+    password: str | None = Field(
+        default=None,
+        description="New password or token secret for the remote (passed to PBS only, never stored by RESURGAM). Omit to "
+        "keep the current one.",
+    )
+    port: int | None = Field(
+        default=None,
+        description="New API port. Omit to leave unchanged.",
+    )
+    fingerprint: str | None = Field(
+        default=None,
+        description="New SHA-256 certificate fingerprint. Omit to leave unchanged.",
+    )
+    comment: str | None = Field(
+        default=None,
+        description="New comment. Omit to leave unchanged.",
+    )
 
 
 class SyncJobOut(BaseModel):
@@ -376,25 +558,72 @@ class SyncJobOut(BaseModel):
     A sync job can only be removed entirely, not toggled off.
     """
 
-    job_id: str
-    local_store: str
-    remote_store: str
-    remote_name: str | None = None
-    ns: str | None = None
-    schedule: str | None = None
-    remove_vanished: bool | None = None
-    owner: str | None = None
-    comment: str | None = None
+    job_id: str = Field(
+        description="PBS sync job ID.",
+    )
+    local_store: str = Field(
+        description="Local datastore the job writes to.",
+    )
+    remote_store: str = Field(
+        description="Source datastore the job pulls from.",
+    )
+    remote_name: str | None = Field(
+        default=None,
+        description="Remote the job pulls from; null = local sync on the same PBS.",
+    )
+    ns: str | None = Field(
+        default=None,
+        description="Local target namespace; null/empty = root.",
+    )
+    schedule: str | None = Field(
+        default=None,
+        description="PBS calendar event; null = manual only.",
+    )
+    remove_vanished: bool | None = Field(
+        default=None,
+        description="Whether snapshots that vanished on the source are deleted locally.",
+    )
+    owner: str | None = Field(
+        default=None,
+        description="PBS user or token that owns the synced backup groups.",
+    )
+    comment: str | None = Field(
+        default=None,
+        description="Free-text comment from PBS.",
+    )
 
 
 class SyncJobCreateRequest(BaseModel):
-    remote_store: str
-    remote_name: str | None = None
-    ns: str | None = None
-    schedule: str | None = None
-    remove_vanished: bool | None = None
-    owner: str | None = None
-    comment: str | None = None
+    remote_store: str = Field(
+        description="Name of the source datastore to pull from (on the remote, or on this PBS for a local sync).",
+    )
+    remote_name: str | None = Field(
+        default=None,
+        description="Name of a remote configured on this PBS (`GET .../remotes`) to pull from. Unset = local sync from "
+        "another datastore on the same PBS.",
+    )
+    ns: str | None = Field(
+        default=None,
+        description="Local target namespace the backups are written to. Empty or unset = the root namespace.",
+    )
+    schedule: str | None = Field(
+        default=None,
+        description="PBS calendar event, e.g. `daily`, `21:00` or `sat 03:30`. Unset = the job only runs when started "
+        "manually.",
+    )
+    remove_vanished: bool | None = Field(
+        default=None,
+        description="`true`: delete local snapshots that no longer exist on the source. Unset = PBS default (off).",
+    )
+    owner: str | None = Field(
+        default=None,
+        description="PBS user or token that owns the synced backup groups, e.g. `root@pam`. Unset = PBS default "
+        "(`root@pam`).",
+    )
+    comment: str | None = Field(
+        default=None,
+        description="Free-text comment shown in PBS.",
+    )
 
 
 class SyncJobUpdateRequest(BaseModel):

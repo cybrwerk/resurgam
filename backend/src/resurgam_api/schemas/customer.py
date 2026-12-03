@@ -92,15 +92,28 @@ class CustomerOut(BaseModel):
 
 
 class AssignGroupCustomerRequest(BaseModel):
-    customer_id: UUID
+    customer_id: UUID = Field(
+        description="ID of the customer this backup group belongs to; overrides the customer of the group's datastore for"
+        " this one group (for datastores shared by several customers).",
+    )
 
 
 class CustomerImportRowError(BaseModel):
-    row: int
-    message: str
+    row: int = Field(
+        description="Line number in the CSV file (the header is line 1).",
+    )
+    message: str = Field(
+        description="Why the row was skipped.",
+    )
 
 
 class CustomerImportResult(BaseModel):
-    created: int
-    updated: int
-    errors: list[CustomerImportRowError]
+    created: int = Field(
+        description="Number of customers created.",
+    )
+    updated: int = Field(
+        description="Number of existing customers (matched by slug) updated.",
+    )
+    errors: list[CustomerImportRowError] = Field(
+        description="Rows that were skipped, with the reason.",
+    )

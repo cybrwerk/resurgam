@@ -101,6 +101,9 @@ def create_pricing_plan(
 def list_pricing_plans(
     db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
 ) -> list[PricingPlanOut]:
+    """Pricing plans sorted by name. Platform admins see all, including the global default plan; other users only the
+    plans of customers they hold a customer-scoped role for.
+    """
     visible = visible_customer_ids(user)
     query = db.query(PricingPlan).order_by(PricingPlan.name)
     if visible is not None:
@@ -114,6 +117,9 @@ def list_pricing_plans(
 def get_pricing_plan(
     plan_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
 ) -> PricingPlanOut:
+    """One pricing plan. The global default plan is visible to platform admins only; customer plans to users with a
+    role for that customer (404 otherwise).
+    """
     return PricingPlanOut.model_validate(get_plan_in_scope_or_404(db, plan_id, user))
 
 
@@ -158,6 +164,9 @@ def update_pricing_plan(
 def delete_pricing_plan(
     plan_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
 ) -> None:
+    """Deletes a pricing plan. A customer without its own plan is billed with the global plan again (if one exists).
+    Requires `platform_admin`; audited as `pricing_plan_deleted`.
+    """
     plan = db.get(PricingPlan, plan_id)
     if plan is None:
         raise ResurgamApiError(code="not_found", message="Pricing plan not found.", status_code=404)

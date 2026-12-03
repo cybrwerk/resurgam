@@ -13,17 +13,52 @@ from resurgam_api.models.restore import (
 
 
 class RestorePlanCreateRequest(BaseModel):
-    backup_snapshot_id: UUID
-    pve_cluster_id: UUID
-    target_node: str
-    target_storage: str
-    vmid_intent: RestorePlanVmidIntent
-    target_vmid: int
-    temp_name: str | None = None
-    network_mode: RestorePlanNetworkMode
-    network_bridge: str | None = None
-    start_after_restore: bool = False
-    network_danger_acknowledged: bool = False
+    """A guided restore of one VM/CT snapshot onto a PVE cluster. Creating
+    the plan runs the pre-checks live against PVE; a failing check rejects
+    it (400 `restore_plan_checks_failed`), nothing is restored yet."""
+
+    backup_snapshot_id: UUID = Field(description="ID of the backup snapshot (VM or CT) to restore.")
+    pve_cluster_id: UUID = Field(description="ID of the registered PVE cluster to restore onto (must be enabled).")
+    target_node: str = Field(description="PVE node the guest is restored on, e.g. `pve1`.")
+    target_storage: str = Field(
+        description="PVE storage the guest's disks are written to, e.g. `local-lvm`. Checked to exist, be active "
+        "and have space (check `storage_capacity`)."
+    )
+    vmid_intent: RestorePlanVmidIntent = Field(
+        description="`new`: restore as a new guest; `target_vmid` must be free (PVE `--unique 1`, new MAC "
+        "addresses). `existing`: overwrite the guest that already has `target_vmid` (PVE `--force 1`); it must "
+        "exist. Instant Recovery accepts only `new`."
+    )
+    target_vmid: int = Field(description="VMID of the restored guest, e.g. `205`. See `vmid_intent`.")
+    temp_name: str | None = Field(
+        default=None,
+        description="Name (VM) or hostname (CT) given to the restored guest. Default: "
+        "`restore-<workload name>-<8 random hex chars>`. Checked for conflicts with existing guests.",
+    )
+    network_mode: RestorePlanNetworkMode = Field(
+        description="What happens to the restored guest's NICs. `none`: every NIC stays but is unplugged "
+        "(`link_down=1`). `isolated`: every NIC is moved to `network_bridge` (if given) and kept unplugged; "
+        "without a bridge, like `none`. `original`: the network config from the backup is kept as-is (risk of "
+        "duplicate IP/MAC in production -- needs `network_danger_acknowledged`). `custom`: the first NIC is moved "
+        "to `network_bridge` and connected, all others are unplugged; the bridge is classified by the cluster's "
+        "restore network rules."
+    )
+    network_bridge: str | None = Field(
+        default=None,
+        description="PVE bridge for `isolated`/`custom`, e.g. `vmbr9`. Required for `custom` "
+        "(400 `network_bridge_required`); ignored for `none`/`original`.",
+    )
+    start_after_restore: bool = Field(
+        default=False,
+        description="Start the guest once RESURGAM has executed the restore and applied the network settings. "
+        "Default: leave it stopped. In the generated manual command this only adds a hint line.",
+    )
+    network_danger_acknowledged: bool = Field(
+        default=False,
+        description="The operator confirms a risky network setup. Required when the `network_risk` check (or, "
+        "for Instant Recovery, `original_vm`/`agent_node`) reports `warn` or `unknown`; without it the request "
+        "fails with 400 `network_acknowledgment_required` and the checks in `details`.",
+    )
     allow_identity_mismatch: bool = Field(
         default=False,
         description=(
@@ -65,51 +100,136 @@ class RestorePlanCreateRequest(BaseModel):
 
 
 class RestorePlanCheckEntry(BaseModel):
-    check: str
-    status: str
-    message: str
+    check: str = Field(
+        description="Check name, e.g. `vmid`, `storage_capacity`, `pbs_storage_visibility`, `name_conflict`, "
+        "`network_risk`, `guest_identity`.",
+    )
+    status: str = Field(
+        description="`pass`, `warn`, `fail` or `unknown`.",
+    )
+    message: str = Field(
+        description="Human-readable result.",
+    )
 
 
 class RestorePlanOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID
-    backup_snapshot_id: UUID
-    backup_group_id: UUID
-    customer_id: UUID | None
-    pve_cluster_id: UUID
-    target_node: str
-    target_storage: str
-    vmid_intent: RestorePlanVmidIntent
-    target_vmid: int
-    temp_name: str
-    network_mode: RestorePlanNetworkMode
-    network_bridge: str | None
-    start_after_restore: bool
-    network_danger_acknowledged: bool
+    id: UUID = Field(
+        description="Restore plan ID.",
+    )
+    backup_snapshot_id: UUID = Field(
+        description="Snapshot being restored.",
+    )
+    backup_group_id: UUID = Field(
+        description="Backup group of that snapshot.",
+    )
+    customer_id: UUID | None = Field(
+        description="Customer of the backup group when the plan was created; null if it had none.",
+    )
+    pve_cluster_id: UUID = Field(
+        description="Target PVE cluster.",
+    )
+    target_node: str = Field(
+        description="Target PVE node.",
+    )
+    target_storage: str = Field(
+        description="Target PVE storage.",
+    )
+    vmid_intent: RestorePlanVmidIntent = Field(
+        description="`new` (free VMID) or `existing` (overwrite the guest with `target_vmid`).",
+    )
+    target_vmid: int = Field(
+        description="VMID of the restored guest.",
+    )
+    temp_name: str = Field(
+        description="Name/hostname given to the restored guest.",
+    )
+    network_mode: RestorePlanNetworkMode = Field(
+        description="`none`, `isolated`, `original` or `custom` (see the create request).",
+    )
+    network_bridge: str | None = Field(
+        description="Bridge for `isolated`/`custom`.",
+    )
+    start_after_restore: bool = Field(
+        description="Whether the guest is started after the restore.",
+    )
+    network_danger_acknowledged: bool = Field(
+        description="Whether the operator acknowledged a risky network setup.",
+    )
     allow_identity_mismatch: bool = Field(
         description="The plan overwrites the guest at `target_vmid` even if the backup belongs to another guest "
         "(PVE 9.3 `allow-identity-mismatch`, see the create request)."
     )
-    checks_result: list[RestorePlanCheckEntry]
-    checks_performed_at: datetime
-    generated_command: str
-    created_by_user_id: UUID | None
-    created_at: datetime
+    checks_result: list[RestorePlanCheckEntry] = Field(
+        description="Results of the pre-checks run at creation (or the last re-check).",
+    )
+    checks_performed_at: datetime = Field(
+        description="When the checks last ran.",
+    )
+    generated_command: str = Field(
+        description="Shell commands to run the same restore by hand on a PVE node (full restore), or a plain description "
+        "(Instant Recovery). Never executed by itself.",
+    )
+    created_by_user_id: UUID | None = Field(
+        description="User who created the plan.",
+    )
+    created_at: datetime = Field(
+        description="When the plan was created.",
+    )
 
     # EPIC 9: execution + four-eyes approval state, all None until acted on.
-    execution_status: RestorePlanExecutionStatus | None = None
-    upid: str | None = None
-    executed_at: datetime | None = None
-    execution_started_by_user_id: UUID | None = None
-    execution_exit_status: str | None = None
-    execution_completed_at: datetime | None = None
-    execution_error: str | None = None
-    execution_last_confirmed_at: datetime | None = None
-    approval_status: RestorePlanApprovalStatus | None = None
-    approved_by_user_id: UUID | None = None
-    approved_at: datetime | None = None
-    approval_notes: str | None = None
+    execution_status: RestorePlanExecutionStatus | None = Field(
+        default=None,
+        description="Where execution stands; null = never executed. Full restore: `restore_requested` -> "
+        "`restore_running` -> `finalizing` -> `completed` (or `restore_failed`/`finalize_failed`). Instant "
+        "Recovery: `queued` -> `mapping` -> `starting` -> `running_from_backup` -> `moving_disks` -> "
+        "`finishing` -> `completed`, or `discarding` -> `discarded`, or `failed`.",
+    )
+    upid: str | None = Field(
+        default=None,
+        description="PVE task ID (UPID) of the restore task, once started.",
+    )
+    executed_at: datetime | None = Field(
+        default=None,
+        description="When execution was started.",
+    )
+    execution_started_by_user_id: UUID | None = Field(
+        default=None,
+        description="User who started execution.",
+    )
+    execution_exit_status: str | None = Field(
+        default=None,
+        description="PVE task exit status, e.g. `OK`, once the task ended.",
+    )
+    execution_completed_at: datetime | None = Field(
+        default=None,
+        description="When execution finished (successfully or not).",
+    )
+    execution_error: str | None = Field(
+        default=None,
+        description="Error text if execution failed.",
+    )
+    execution_last_confirmed_at: datetime | None = Field(
+        default=None,
+        description="Last time PVE confirmed the task state; a long gap means PVE could not be reached.",
+    )
+    approval_status: RestorePlanApprovalStatus | None = Field(
+        default=None,
+        description="Four-eyes state: `pending`, `approved` or `rejected`; null = the cluster does not require approval.",
+    )
+    approved_by_user_id: UUID | None = Field(
+        default=None,
+        description="User who approved or rejected the plan.",
+    )
+    approved_at: datetime | None = Field(
+        default=None,
+        description="When the plan was approved or rejected.",
+    )
+    approval_notes: str | None = Field(
+        default=None,
+        description="Reason given when rejecting.",
+    )
 
     method: RestorePlanMethod = Field(
         default=RestorePlanMethod.FULL, description="`full` (copy, then start) or `instant` (run from the backup)."
@@ -235,7 +355,9 @@ class InstantRecoveryDiscardRequest(BaseModel):
 
 
 class RestorePlanRejectRequest(BaseModel):
-    reason: str
+    reason: str = Field(
+        description="Why the plan is rejected; stored on the plan as `approval_notes` and in the audit log."
+    )
 
 
 RestorePlanOut.model_rebuild()
