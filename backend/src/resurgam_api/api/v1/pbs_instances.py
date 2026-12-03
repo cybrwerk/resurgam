@@ -526,6 +526,11 @@ def set_datastore_maintenance_mode_endpoint(
     """Set (or, with `mode: null`, clear) a datastore's `maintenance-mode`.
     Requires `Datastore.Modify` on the PBS token (see
     `connectivity.pbs_api.set_datastore_maintenance_mode`).
+
+    Errors: 409 `instant_recovery_active` (confirm with
+    `confirm_instant_recovery`); 422 `maintenance_message_comma` when the PBS
+    cannot store a comma in `message` (PBS 4.2; nothing was changed); 502
+    `pbs_write_failed` for any other refusal by PBS.
     """
     instance = _get_instance_or_404(db, instance_id)
     if body.mode is not None and not body.confirm_instant_recovery:
@@ -558,6 +563,16 @@ def set_datastore_maintenance_mode_endpoint(
             message=body.message,
         )
     except PbsWriteError as exc:
+        if body.message and "," in body.message and "multiple values without a key" in str(exc):
+            # PBS 4.2 accepts the quoted message (`pbs_api._quote_property_value`)
+            # but then fails to write its own datastore.cfg with the comma in it
+            # (live 2026-12-03; PBS 4 before that stored it). Nothing was changed.
+            raise ResurgamApiError(
+                code="maintenance_message_comma",
+                message="This PBS cannot store a comma in the maintenance message. Remove the comma and try again.",
+                status_code=422,
+                details={"pbs_error": str(exc)},
+            ) from exc
         raise ResurgamApiError(code="pbs_write_failed", message=str(exc), status_code=502) from exc
 
     _record_audit(

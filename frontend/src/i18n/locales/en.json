@@ -127,6 +127,8 @@
     "breakglassDisabled": "Local sign-in is disabled.",
     "ssoFailed": "Single sign-on failed. Please try again.",
     "ssoProvisioningFailed": "Single sign-on succeeded but your account could not be set up.",
+    "ssoNotConfigured": "Single sign-on is not set up on this RESURGAM. Sign in with a local account.",
+    "ssoUnavailable": "The single sign-on provider cannot be reached right now. Try again later or sign in with a local account.",
     "callbackProcessing": "Finishing sign-in…",
     "callbackFailed": "Sign-in did not complete.",
     "email": "Email",

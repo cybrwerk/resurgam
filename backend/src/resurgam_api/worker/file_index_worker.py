@@ -41,7 +41,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from resurgam_worker.pbs_client import catalog, file_restore
 from resurgam_worker.pbs_client.errors import PathNotMountableError, PbsClientError, PbsOutputParseError
-from sqlalchemy import and_, exists, or_, select
+from sqlalchemy import and_, case, exists, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, aliased
@@ -93,11 +93,17 @@ def _claim_next_index_job(db: Session) -> uuid.UUID | None:
     (`api/v1/lab_agent.py`), since only the agent has the host-local PVE
     access (or, for `guest_exec_ephemeral`, the map/boot machinery) they
     need -- this worker never processes them directly.
+
+    Manual jobs go first: a VM job returns to `pending` at every budget
+    checkpoint, so with plain creation order a long scheduled job was
+    re-claimed again and again while an operator's "Index now" waited for
+    hours (0.3.3 function test, 2026-12-03). Now the manual job runs at the
+    scheduled one's next checkpoint, which then resumes where it stopped.
     """
     job = db.execute(
         select(FileIndexJob)
         .where(FileIndexJob.status.in_(["pending", "paused"]), FileIndexJob.file_index_method == "external_mount")
-        .order_by(FileIndexJob.created_at)
+        .order_by(case((FileIndexJob.trigger == "manual", 0), else_=1), FileIndexJob.created_at)
         .limit(1)
         .with_for_update(skip_locked=True)
     ).scalar_one_or_none()

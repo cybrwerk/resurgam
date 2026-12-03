@@ -513,6 +513,34 @@ def test_set_datastore_maintenance_mode_write_failure_returns_502(client, platfo
     assert response.json()["code"] == "pbs_write_failed"
 
 
+def test_set_datastore_maintenance_mode_comma_refused_by_pbs_is_a_clear_422(
+    client, platform_admin_headers, monkeypatch
+):
+    """Live 2026-12-03 on PBS 4.2: the quoted message with a comma is accepted
+    by the API but PBS then fails to write datastore.cfg."""
+    from resurgam_api.api.v1 import pbs_instances as pbs_instances_module
+    from resurgam_api.connectivity.pbs_api import PbsWriteError
+
+    created = client.post(
+        "/api/v1/pbs-instances", json=_create_ca_mode_payload(), headers=platform_admin_headers
+    ).json()
+
+    def _raise(*a, **kw):
+        raise PbsWriteError(
+            "HTTP 400: writing \"/etc/proxmox-backup/datastore.cfg\" failed: verify section 'store1' failed - "
+            "parameter verification failed:\n- 'maintenance-mode': multiple values without a key in property string"
+        )
+
+    monkeypatch.setattr(pbs_instances_module, "set_datastore_maintenance_mode", _raise)
+    response = client.put(
+        f"/api/v1/pbs-instances/{created['id']}/datastores/store1/maintenance-mode",
+        json={"mode": "read-only", "message": "Disk swap, back at 14:00"},
+        headers=platform_admin_headers,
+    )
+    assert response.status_code == 422
+    assert response.json()["code"] == "maintenance_message_comma"
+
+
 def test_datastore_maintenance_mode_endpoints_require_platform_admin(client, db_session, test_settings):
     from resurgam_api.auth.sessions import create_session_token
     from resurgam_api.models.identity import Role, RoleKey, ScopeType, User, UserRoleAssignment
