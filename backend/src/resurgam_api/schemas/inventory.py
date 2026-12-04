@@ -295,7 +295,9 @@ class SyncJobOut(BaseModel):
     id: UUID = Field(description="Sync job row ID in RESURGAM.")
     pbs_instance_id: UUID = Field(description="PBS instance the job is configured on.")
     job_id: str = Field(description="PBS's own sync job ID.")
-    remote_name: str = Field(description="PBS remote the job syncs with.")
+    remote_name: str | None = Field(
+        description="PBS remote the job syncs with; null for a sync between two datastores of the same PBS."
+    )
     remote_store: str = Field(description="Datastore name on the remote side.")
     local_store_name: str = Field(description="Datastore name on this PBS.")
     local_datastore_id: UUID | None = Field(

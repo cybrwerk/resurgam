@@ -35,6 +35,10 @@ Fixes from the full function test of 0.3.3 against PVE 9.3.1 and PBS 4.2 (2026-1
 - **Instant Recovery "Move to storage" shows a percent** per disk, read from PVE's move task.
 - **Guest-exec indexing after a backup** books the job against the snapshot that backup made, not
   a newer one, when the lab agent relays the trigger late.
+- **PBS sync jobs between two datastores of the same PBS** (no remote) no longer break
+  `GET /pbs-instances/{id}/sync-jobs` with HTTP 500. `GET /audit-events?actor_user_id=` with a value
+  that is not a user ID is now a 422 instead of a database error.
+- **API docs**: every response field and every query/path parameter now has a description in /docs.
 
 ## 0.3.3
 

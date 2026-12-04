@@ -22,7 +22,7 @@ def list_audit_events(
     target_type: str | None = Query(
         default=None, description="Only events on this kind of object, e.g. `pbs_instance`."
     ),
-    actor_user_id: str | None = Query(default=None, description="Only events performed by this user ID."),
+    actor_user_id: uuid.UUID | None = Query(default=None, description="Only events performed by this user ID."),
     customer_id: uuid.UUID | None = Query(
         default=None,
         description=(
@@ -63,7 +63,7 @@ def list_audit_events(
         query = query.filter(AuditEvent.action == action)
     if target_type:
         query = query.filter(AuditEvent.target_type == target_type)
-    if actor_user_id:
+    if actor_user_id is not None:
         query = query.filter(AuditEvent.actor_user_id == actor_user_id)
     if customer_id:
         query = query.filter(AuditEvent.customer_id == customer_id)
