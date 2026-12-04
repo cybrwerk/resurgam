@@ -372,6 +372,9 @@ def _attach_workload_labels(db: Session, jobs: list[FileIndexJob]) -> list[FileI
 def get_file_index_job(
     job_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
 ) -> FileIndexJobOut:
+    """One File Index job with its status, progress and errors. Needs `restore_operator` for the job's customer, or
+    `platform_admin` (404 otherwise).
+    """
     job = _get_index_job_or_404(db, user, job_id)
     _attach_workload_labels(db, [job])
     return FileIndexJobOut.model_validate(job)
@@ -387,6 +390,10 @@ def list_file_index_jobs(
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> list[FileIndexJobOut]:
+    """File Index jobs, newest first, optionally filtered by backup group, snapshot, `status` (`pending`, `running`,
+    `paused`, `completed`, `failed`, `cancelled`) and `trigger`, up to `limit` (default 100, max 1000). Users see
+    the jobs of customers they hold a role for; platform admins see all.
+    """
     query = db.query(FileIndexJob)
     visible = visible_customer_ids(user)
     if visible is not None:
@@ -462,6 +469,11 @@ def search_file_index(
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> FileIndexSearchResponse:
+    """Searches one customer's File Index: `filename` matches anywhere in the name (case-insensitive), `path` matches
+    as a path prefix, `type` is `file`/`directory`/`symlink`/`other`; optionally limited to one backup group or
+    snapshot. Results are sorted by path and paged with `limit`/`offset`; `has_more` says whether another page
+    exists. Needs `restore_operator` for the customer, or `platform_admin` (404 otherwise).
+    """
     get_customer_in_scope_or_404(db, customer_id, user)
     _require_customer_search_access(user, customer_id)
 
@@ -602,6 +614,9 @@ def get_group_snapshot_index_status(
 def get_customer_file_index_settings(
     customer_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
 ) -> CustomerFileIndexSettingsOut:
+    """The customer's File Indexing settings (on/off, retention, schedule, time window, guest-exec defaults). 404 if
+    File Indexing was never configured for this customer. Any authenticated user with a role for the customer.
+    """
     get_customer_in_scope_or_404(db, customer_id, user)
     settings = db.query(CustomerFileIndexSettings).filter_by(customer_id=customer_id).one_or_none()
     if settings is None:
@@ -627,6 +642,10 @@ def create_customer_file_index_settings(
     db: Session = Depends(get_db),
     user=Depends(_require_platform_admin),
 ) -> CustomerFileIndexSettingsOut:
+    """Turns on File Indexing for a customer by creating its settings. Backup groups are indexed only if they also
+    have File Indexing enabled. 409 `file_index_settings_exists` if settings already exist (use PATCH). Requires
+    `platform_admin`; audited as `customer_file_index_settings_created`.
+    """
     get_customer_in_scope_or_404(db, customer_id, user)
     if db.query(CustomerFileIndexSettings).filter_by(customer_id=customer_id).one_or_none() is not None:
         raise ResurgamApiError(
@@ -672,6 +691,10 @@ def update_customer_file_index_settings(
     db: Session = Depends(get_db),
     user=Depends(_require_platform_admin),
 ) -> CustomerFileIndexSettingsOut:
+    """Changes a customer's File Indexing settings; omitted fields stay. 400 `invalid_window` if only one window
+    bound would be set, 400 `invalid_schedule` if the schedule is enabled without an interval. Requires
+    `platform_admin`; audited as `customer_file_index_settings_updated`.
+    """
     get_customer_in_scope_or_404(db, customer_id, user)
     settings = db.query(CustomerFileIndexSettings).filter_by(customer_id=customer_id).one_or_none()
     if settings is None:

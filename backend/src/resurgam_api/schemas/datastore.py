@@ -8,18 +8,35 @@ DatastoreRoleLiteral = Literal["primary", "offsite"]
 
 
 class RemoteDatastoreOut(BaseModel):
-    name: str
-    path: str | None
-    comment: str | None
+    name: str = Field(
+        description="Datastore name on PBS.",
+    )
+    path: str | None = Field(
+        description="Datastore path on the PBS host, if reported.",
+    )
+    comment: str | None = Field(
+        description="Datastore comment from PBS.",
+    )
 
 
 class ImportDatastoreRequest(BaseModel):
-    name: str
+    name: str = Field(
+        description="Name of the datastore on the PBS instance, exactly as PBS reports it (see `GET "
+        "/pbs-instances/{instance_id}/available-datastores`), e.g. `store1`.",
+    )
 
 
 class AssignCustomerRequest(BaseModel):
-    customer_id: UUID
-    role: DatastoreRoleLiteral = "primary"
+    customer_id: UUID = Field(
+        description="ID of the customer that owns this datastore's backups (replaces any existing assignment). 400 "
+        "`customer_not_found` if it does not exist.",
+    )
+    role: DatastoreRoleLiteral = Field(
+        default="primary",
+        description="`primary` (default): the customer's main backup copy; its VMs/CTs/hosts count for per-unit billing. "
+        "`offsite`: a second copy (sync/DR target) -- counts for per-GB billing and as the offsite leg of "
+        "3-2-1, but not again for per-unit billing.",
+    )
 
 
 class SetDatastoreEncryptionKeyRequest(BaseModel):

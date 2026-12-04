@@ -180,6 +180,9 @@ def list_backup_groups(
 def list_backup_group_snapshots(
     group_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
 ) -> list[BackupSnapshotOut]:
+    """Every known snapshot of one backup group, oldest first. Any authenticated user with access to the group's
+    effective customer (404 otherwise).
+    """
     group = db.get(BackupGroup, group_id)
     if group is None:
         raise ResurgamApiError(code="not_found", message="Backup group not found.", status_code=404)
@@ -235,6 +238,9 @@ def assign_group_customer(
 def unassign_group_customer(
     group_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
 ) -> BackupGroupOut:
+    """Removes the group's own customer override; it belongs to its datastore's customer again. Requires
+    `platform_admin`; audited as `backup_group_customer_unassigned`.
+    """
     group = db.get(BackupGroup, group_id)
     if group is None:
         raise ResurgamApiError(code="not_found", message="Backup group not found.", status_code=404)
@@ -256,6 +262,11 @@ def assign_protection_policy(
     db: Session = Depends(get_db),
     user=Depends(_require_platform_admin),
 ) -> BackupGroupOut:
+    """Sets the protection policy the group's status (OK/warning/critical) is evaluated against. 400
+    `protection_policy_not_found`; 409 `protection_policy_customer_mismatch` if the policy belongs to another
+    customer than the group (or the group has no customer). Requires `platform_admin`; audited as
+    `protection_policy_assigned`.
+    """
     group = db.get(BackupGroup, group_id)
     if group is None:
         raise ResurgamApiError(code="not_found", message="Backup group not found.", status_code=404)
@@ -293,6 +304,9 @@ def assign_protection_policy(
 def unassign_protection_policy(
     group_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
 ) -> BackupGroupOut:
+    """Removes the group's protection policy; its protection status becomes `unknown`. Requires `platform_admin`;
+    audited as `protection_policy_unassigned`.
+    """
     group = db.get(BackupGroup, group_id)
     if group is None:
         raise ResurgamApiError(code="not_found", message="Backup group not found.", status_code=404)
@@ -328,6 +342,9 @@ def enable_backup_group_file_index(
 def disable_backup_group_file_index(
     group_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
 ) -> BackupGroupOut:
+    """Turns File Indexing off for this backup group: no new index jobs are started for it. Requires
+    `platform_admin`; audited as `backup_group_file_index_disabled`.
+    """
     group = db.get(BackupGroup, group_id)
     if group is None:
         raise ResurgamApiError(code="not_found", message="Backup group not found.", status_code=404)

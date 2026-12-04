@@ -50,6 +50,10 @@ def _record_audit(db: Session, request: Request, *, actor_user_id, action: str, 
 def get_oidc_settings(
     db: Session = Depends(get_db), settings: Settings = Depends(get_settings), _user=Depends(_require_platform_admin)
 ) -> OidcSettingsOut:
+    """The OIDC (SSO) settings currently in effect: issuer, client ID, redirect URI, whether a client secret is
+    stored (never the secret itself) and `source` -- `database` (saved in Administration -> Integrations and
+    enabled) or `environment` (values from the appliance's `.env`). Requires `platform_admin`.
+    """
     config = resolve_effective_oidc_config(db, settings)
     return OidcSettingsOut(
         issuer=config.issuer,

@@ -6,6 +6,7 @@ is no server-rendered HTML anywhere else in this app).
 
 import base64
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
@@ -17,6 +18,20 @@ from resurgam_api.schemas.reporting import RecoveryEvidenceReportOut
 _TEMPLATES_DIR = Path(__file__).parent / "templates"
 _ASSETS_DIR = Path(__file__).parent / "assets"
 _env = Environment(loader=FileSystemLoader(_TEMPLATES_DIR), autoescape=True)
+
+
+def format_report_datetime(value: object) -> str:
+    """Datetimes in the PDF as `2026-12-03 11:27 UTC` -- not Python's
+    `2026-12-03 11:27:53.419450+00:00` (found in the 0.3.3 function test).
+    Strings and None pass through unchanged."""
+    if not isinstance(value, datetime):
+        return "" if value is None else str(value)
+    if value.tzinfo is not None:
+        value = value.astimezone(UTC)
+    return value.strftime("%Y-%m-%d %H:%M UTC")
+
+
+_env.filters["dt"] = format_report_datetime
 
 # The web GUI's defaults: Petrol & Brass `primary` / `accent` (--primary /
 # --accent in frontend/src/styles/tokens.css) -- an unconfigured instance's

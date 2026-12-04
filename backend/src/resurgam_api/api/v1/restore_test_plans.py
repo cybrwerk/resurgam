@@ -320,6 +320,9 @@ def create_restore_test_plan(
 def list_restore_test_plans(
     db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
 ) -> list[RestoreTestPlanOut]:
+    """Recovery Lab runs, newest first, with every member's status and check results. Platform admins see all; other
+    users only runs of customers they hold a customer-scoped role for.
+    """
     visible = visible_customer_ids(user)
     query = db.query(RestoreTestPlan).order_by(RestoreTestPlan.created_at.desc())
     if visible is not None:
@@ -336,6 +339,9 @@ def list_restore_test_plans(
 def get_restore_test_plan(
     plan_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
 ) -> RestoreTestPlanOut:
+    """One Recovery Lab run with every member's status and check results. Needs `restore_operator` for its customer,
+    or `platform_admin` (404 otherwise).
+    """
     plan = _get_plan_with_access(db, plan_id, user)
     plan.members = members_ordered(db, plan)
     return RestoreTestPlanOut.model_validate(plan)

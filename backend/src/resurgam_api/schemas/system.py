@@ -4,12 +4,19 @@ from pydantic import BaseModel, Field
 
 
 class HealthResponse(BaseModel):
-    status: Literal["ok"] = "ok"
+    status: Literal["ok"] = Field(
+        default="ok",
+        description="Always `ok` while the API answers.",
+    )
 
 
 class ReadinessResponse(BaseModel):
-    status: Literal["ready", "degraded"]
-    database: Literal["ok", "unreachable"]
+    status: Literal["ready", "degraded"] = Field(
+        description="`ready`, or `degraded` when the database is unreachable.",
+    )
+    database: Literal["ok", "unreachable"] = Field(
+        description="`ok` or `unreachable`.",
+    )
 
 
 class VersionResponse(BaseModel):

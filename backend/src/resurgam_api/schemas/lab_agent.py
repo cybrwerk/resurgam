@@ -11,7 +11,9 @@ class LabAgentTokenOut(BaseModel):
     hash is ever persisted (`PveCluster.lab_agent_token_hash`).
     """
 
-    token: str
+    token: str = Field(
+        description="The new lab-agent bearer token. Shown only once; only a hash is stored.",
+    )
 
 
 class LabAgentJobOut(BaseModel):
@@ -52,8 +54,14 @@ class LabAgentJobOut(BaseModel):
 
 
 class LabAgentStatusUpdate(BaseModel):
-    status: Literal["booted", "failed"]
-    error: str | None = None
+    status: Literal["booted", "failed"] = Field(
+        description="`booted`: the member's VM was mapped, attached and started -- it moves on to probing. `failed`: it "
+        "could not be started; see `error`.",
+    )
+    error: str | None = Field(
+        default=None,
+        description="What went wrong, for `failed`. Shown on the lab run.",
+    )
 
 
 class LabAgentFileIndexJobOut(BaseModel):
@@ -102,20 +110,42 @@ class LabAgentFileIndexJobOut(BaseModel):
 
 
 class LabAgentFileIndexEntryIn(BaseModel):
-    path: str
-    filename: str
-    type: Literal["file", "directory", "symlink", "other"]
-    size_bytes: int | None = None
-    mtime: datetime | None = None
+    path: str = Field(
+        description="Full path of the entry inside the guest with forward slashes, e.g. `/etc/hosts` or "
+        "`C:/Users/alice/report.docx`.",
+    )
+    filename: str = Field(
+        description="Last path component, e.g. `report.docx`.",
+    )
+    type: Literal["file", "directory", "symlink", "other"] = Field(
+        description="`file`, `directory`, `symlink` or `other`.",
+    )
+    size_bytes: int | None = Field(
+        default=None,
+        description="Size in bytes (files only; null otherwise).",
+    )
+    mtime: datetime | None = Field(
+        default=None,
+        description="Last modification time, if known.",
+    )
 
 
 class LabAgentFileIndexEntriesRequest(BaseModel):
-    entries: list[LabAgentFileIndexEntryIn]
+    entries: list[LabAgentFileIndexEntryIn] = Field(
+        description="A batch of index entries for this job; may be sent in several calls. Entries matching the group's "
+        "exclude patterns are dropped.",
+    )
 
 
 class LabAgentFileIndexStatusUpdate(BaseModel):
-    status: Literal["completed", "failed"]
-    error: str | None = None
+    status: Literal["completed", "failed"] = Field(
+        description="`completed`: all entries were submitted (an incremental run also carries over the unchanged entries "
+        "of the previous index). `failed`: the run failed; see `error`.",
+    )
+    error: str | None = Field(
+        default=None,
+        description="What went wrong, for `failed`. Stored as the job's error message.",
+    )
 
 
 class LabAgentFileIndexClaimOut(BaseModel):
@@ -123,7 +153,10 @@ class LabAgentFileIndexClaimOut(BaseModel):
         description="Cutoff for the enumeration command's -newermt/LastWriteTime filter -- null means "
         "walk everything (this group's first guest-exec run, or a periodic full reconciliation)."
     )
-    is_full_reindex: bool
+    is_full_reindex: bool = Field(
+        description="Whether this run must walk everything and replace the previous index (true for the first run and "
+        "every `full_reindex_every_n_runs`-th run).",
+    )
 
 
 class LabAgentBackupCompletedRequest(BaseModel):
@@ -138,6 +171,13 @@ class LabAgentBackupCompletedRequest(BaseModel):
     (wrongly) treated as a PVE node to route `guest_exec_target_node` to.
     """
 
-    vmid: int
-    node: str
-    at: datetime
+    vmid: int = Field(
+        description="VMID of the guest whose backup just finished.",
+    )
+    node: str = Field(
+        description="PVE node the backup ran on (the node's own host name, e.g. `pve1`); the live index job runs there.",
+    )
+    at: datetime = Field(
+        description="When the hookscript fired (ISO 8601). Informational: the newest known snapshot of the group is "
+        "indexed.",
+    )

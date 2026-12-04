@@ -284,6 +284,7 @@ def get_pbs_prune_job(
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
 ) -> PruneJobOut:
+    """One prune job by ID, read live from PBS. 404 `pbs_prune_job_not_found`. Requires `platform_admin`."""
     instance = _get_instance_or_404(db, instance_id)
     trust, token = _instance_trust_and_token(db, settings, instance)
     job = get_prune_job(
@@ -414,6 +415,9 @@ def delete_pbs_prune_job(
     settings: Settings = Depends(get_settings),
     user=Depends(_require_platform_admin),
 ) -> None:
+    """Deletes a prune job on PBS. 502 `pbs_write_failed` with PBS's own error text if PBS rejects the change.
+    Requires `platform_admin`. Audited as `pbs_prune_job_deleted`.
+    """
     instance = _get_instance_or_404(db, instance_id)
     trust, token = _instance_trust_and_token(db, settings, instance)
     try:
@@ -444,6 +448,10 @@ def get_verify_job_capabilities(
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
 ) -> PbsCapabilitiesOut:
+    """Whether this instance's PBS token may read and write verify jobs, computed live from PBS's `GET
+    /access/permissions` (read: `Datastore.Audit`; write: `Datastore.Verify`). `missing_write_privileges` names
+    exactly what to grant. Requires `platform_admin`.
+    """
     instance = _get_instance_or_404(db, instance_id)
     return _get_capabilities(db, settings, instance, read_privs={"Datastore.Audit"}, write_privs={"Datastore.Verify"})
 
@@ -456,6 +464,9 @@ def list_datastore_verify_jobs(
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
 ) -> list[VerifyJobOut]:
+    """The verify jobs configured on PBS for this datastore (`name`). Read live from PBS (502 `pbs_unreachable` if
+    PBS cannot be reached). Requires `platform_admin`.
+    """
     instance = _get_instance_or_404(db, instance_id)
     trust, token = _instance_trust_and_token(db, settings, instance)
     result = list_verify_jobs(instance.host, instance.port, trust, token, timeout=settings.connectivity_timeout_seconds)
@@ -474,6 +485,7 @@ def get_pbs_verify_job(
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
 ) -> VerifyJobOut:
+    """One verify job by ID, read live from PBS. 404 `pbs_verify_job_not_found`. Requires `platform_admin`."""
     instance = _get_instance_or_404(db, instance_id)
     trust, token = _instance_trust_and_token(db, settings, instance)
     job = get_verify_job(
@@ -494,6 +506,10 @@ def create_datastore_verify_job(
     settings: Settings = Depends(get_settings),
     user=Depends(_require_platform_admin),
 ) -> VerifyJobOut:
+    """Creates a verify job on PBS for this datastore (`name`); RESURGAM picks the job ID (`resurgam-<hex>`). Returns
+    the job as PBS stored it. 502 `pbs_write_failed` with PBS's own error text if PBS rejects the change. Requires
+    `platform_admin`. Audited as `pbs_verify_job_created`.
+    """
     instance = _get_instance_or_404(db, instance_id)
     trust, token = _instance_trust_and_token(db, settings, instance)
     new_job_id = f"resurgam-{uuid.uuid4().hex[:12]}"
@@ -597,6 +613,9 @@ def delete_pbs_verify_job(
     settings: Settings = Depends(get_settings),
     user=Depends(_require_platform_admin),
 ) -> None:
+    """Deletes a verify job on PBS. 502 `pbs_write_failed` with PBS's own error text if PBS rejects the change.
+    Requires `platform_admin`. Audited as `pbs_verify_job_deleted`.
+    """
     instance = _get_instance_or_404(db, instance_id)
     trust, token = _instance_trust_and_token(db, settings, instance)
     try:
@@ -635,6 +654,10 @@ def get_remote_capabilities(
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
 ) -> PbsCapabilitiesOut:
+    """Whether this instance's PBS token may read and write remotes, computed live from PBS's `GET
+    /access/permissions` (read: `Remote.Audit`; write: `Remote.Modify`). `missing_write_privileges` names exactly
+    what to grant. Requires `platform_admin`.
+    """
     instance = _get_instance_or_404(db, instance_id)
     return _get_capabilities(db, settings, instance, read_privs={"Remote.Audit"}, write_privs={"Remote.Modify"})
 
@@ -646,6 +669,9 @@ def list_pbs_remotes(
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
 ) -> list[RemoteOut]:
+    """The remotes (other PBS servers this PBS can pull from) configured on this instance; passwords are never
+    returned. Read live from PBS (502 `pbs_unreachable` if PBS cannot be reached). Requires `platform_admin`.
+    """
     instance = _get_instance_or_404(db, instance_id)
     trust, token = _instance_trust_and_token(db, settings, instance)
     result = list_remotes(instance.host, instance.port, trust, token, timeout=settings.connectivity_timeout_seconds)
@@ -665,6 +691,10 @@ def create_pbs_remote(
     settings: Settings = Depends(get_settings),
     user=Depends(_require_platform_admin),
 ) -> RemoteOut:
+    """Creates a remote on this PBS -- the connection to another PBS that sync jobs pull from. The password/secret is
+    passed to PBS and never stored by RESURGAM. 502 `pbs_write_failed` with PBS's own error text if PBS rejects
+    the change. Requires `platform_admin`. Audited as `pbs_remote_created` (without the password).
+    """
     instance = _get_instance_or_404(db, instance_id)
     trust, token = _instance_trust_and_token(db, settings, instance)
     try:
@@ -712,6 +742,10 @@ def update_pbs_remote(
     settings: Settings = Depends(get_settings),
     user=Depends(_require_platform_admin),
 ) -> RemoteOut:
+    """Changes a remote on this PBS; only the fields sent are changed. 400 `no_changes` for an empty body. 502
+    `pbs_write_failed` with PBS's own error text if PBS rejects the change. Requires `platform_admin`. Audited as
+    `pbs_remote_updated`.
+    """
     instance = _get_instance_or_404(db, instance_id)
     trust, token = _instance_trust_and_token(db, settings, instance)
     changes = {
@@ -767,6 +801,9 @@ def delete_pbs_remote(
     settings: Settings = Depends(get_settings),
     user=Depends(_require_platform_admin),
 ) -> None:
+    """Deletes a remote on this PBS. 502 `pbs_write_failed` with PBS's own error text if PBS rejects the change.
+    Requires `platform_admin`. Audited as `pbs_remote_deleted`.
+    """
     instance = _get_instance_or_404(db, instance_id)
     trust, token = _instance_trust_and_token(db, settings, instance)
     try:
@@ -808,6 +845,10 @@ def get_sync_job_capabilities(
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
 ) -> PbsCapabilitiesOut:
+    """Whether this instance's PBS token may read and write sync jobs, computed live from PBS's `GET
+    /access/permissions` (read: `Datastore.Audit`; write: `Datastore.Backup` and `Remote.Read`).
+    `missing_write_privileges` names exactly what to grant. Requires `platform_admin`.
+    """
     instance = _get_instance_or_404(db, instance_id)
     return _get_capabilities(
         db, settings, instance, read_privs={"Datastore.Audit"}, write_privs={"Datastore.Backup", "Remote.Read"}
@@ -822,6 +863,9 @@ def list_datastore_sync_jobs(
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
 ) -> list[SyncJobOut]:
+    """The sync (pull) jobs on PBS whose local target is this datastore (`name`). Read live from PBS (502
+    `pbs_unreachable` if PBS cannot be reached). Requires `platform_admin`.
+    """
     instance = _get_instance_or_404(db, instance_id)
     trust, token = _instance_trust_and_token(db, settings, instance)
     result = list_sync_jobs(instance.host, instance.port, trust, token, timeout=settings.connectivity_timeout_seconds)
@@ -840,6 +884,7 @@ def get_pbs_sync_job(
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
 ) -> SyncJobOut:
+    """One sync job by ID, read live from PBS. 404 `pbs_sync_job_not_found`. Requires `platform_admin`."""
     instance = _get_instance_or_404(db, instance_id)
     trust, token = _instance_trust_and_token(db, settings, instance)
     job = get_sync_job(instance.host, instance.port, trust, token, settings.connectivity_timeout_seconds, job_id=job_id)
@@ -858,6 +903,11 @@ def create_datastore_sync_job(
     settings: Settings = Depends(get_settings),
     user=Depends(_require_platform_admin),
 ) -> SyncJobOut:
+    """Creates a sync (pull) job on PBS that copies backups from `remote_store` (on a remote or this PBS) into this
+    datastore (`name`); RESURGAM picks the job ID (`resurgam-<hex>`). Returns the job as PBS stored it. 502
+    `pbs_write_failed` with PBS's own error text if PBS rejects the change. Requires `platform_admin`. Audited as
+    `pbs_sync_job_created`.
+    """
     instance = _get_instance_or_404(db, instance_id)
     trust, token = _instance_trust_and_token(db, settings, instance)
     new_job_id = f"resurgam-{uuid.uuid4().hex[:12]}"

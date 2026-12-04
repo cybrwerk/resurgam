@@ -95,6 +95,10 @@ def _refuse_removing_last_required_factor(db: Session, user: User) -> None:
 def mfa_status(
     db: Session = Depends(get_db), auth_user: AuthenticatedUser = Depends(get_session_or_enrollment_user)
 ) -> MfaStatusOut:
+    """The caller's own MFA setup: whether TOTP is active, registered security keys, how many recovery codes are
+    left, and whether MFA is mandatory for the account. Local accounts only (400 `no_local_account` for break-
+    glass/SSO); also accepts an MFA enrollment token.
+    """
     user = _require_local_user(db, auth_user)
     totp = (
         db.query(TotpCredential)
@@ -119,6 +123,11 @@ def totp_enroll(
     settings: Settings = Depends(get_settings),
     auth_user: AuthenticatedUser = Depends(get_session_or_enrollment_user),
 ) -> TotpEnrollResponse:
+    """Starts adding an authenticator app: creates a new TOTP secret (replacing an unconfirmed earlier attempt) and
+    returns it plus an `otpauth://` URI for a QR code. TOTP is active only after `POST /mfa/totp/confirm`. 409
+    `totp_already_enabled` if one is already active. Local accounts only; also accepts an MFA enrollment
+    token.
+    """
     user = _require_local_user(db, auth_user)
 
     existing = db.query(TotpCredential).filter_by(user_id=user.id).one_or_none()
@@ -165,6 +174,9 @@ def totp_confirm(
     settings: Settings = Depends(get_settings),
     auth_user: AuthenticatedUser = Depends(get_session_or_enrollment_user),
 ) -> None:
+    """Finishes adding an authenticator app: a correct current code activates the pending TOTP secret. 400
+    `no_pending_enrollment`, 401 `invalid_code`. Also accepts an MFA enrollment token.
+    """
     user = _require_local_user(db, auth_user)
     totp = db.query(TotpCredential).filter_by(user_id=user.id, confirmed_at=None).one_or_none()
     if totp is None:
@@ -206,6 +218,9 @@ def totp_remove(
     settings: Settings = Depends(get_settings),
     auth_user: AuthenticatedUser = Depends(get_current_user),
 ) -> None:
+    """Removes the caller's authenticator app (also an unconfirmed one) and its secret. 404 if none is set up; 409
+    `mfa_required_last_factor` if MFA is mandatory and this is the last factor. Not with an MFA enrollment token.
+    """
     user = _require_local_user(db, auth_user)
     totp = db.query(TotpCredential).filter_by(user_id=user.id).one_or_none()
     if totp is None:
@@ -228,6 +243,10 @@ def webauthn_register_options(
     settings: Settings = Depends(get_settings),
     auth_user: AuthenticatedUser = Depends(get_session_or_enrollment_user),
 ) -> WebauthnCeremonyOptionsOut:
+    """Starts registering a security key: returns WebAuthn creation options for `navigator.credentials.create()`
+    (already registered keys are excluded) and a short-lived `ceremony_token` that carries the chosen nickname.
+    Local accounts only; also accepts an MFA enrollment token.
+    """
     user = _require_local_user(db, auth_user)
     existing = db.query(WebauthnCredential).filter_by(user_id=user.id).all()
 
@@ -261,6 +280,10 @@ def webauthn_register(
     settings: Settings = Depends(get_settings),
     auth_user: AuthenticatedUser = Depends(get_session_or_enrollment_user),
 ) -> WebauthnCredentialOut:
+    """Finishes registering a security key: verifies the browser's attestation against the ceremony and stores the
+    key. 401 `invalid_challenge` (ceremony invalid, expired or for another account), 400 `invalid_credential`
+    (verification failed). Also accepts an MFA enrollment token.
+    """
     user = _require_local_user(db, auth_user)
 
     try:
@@ -310,6 +333,9 @@ def webauthn_remove(
     db: Session = Depends(get_db),
     auth_user: AuthenticatedUser = Depends(get_current_user),
 ) -> None:
+    """Removes one of the caller's own security keys. 404 if it does not exist or belongs to someone else; 409
+    `mfa_required_last_factor` if MFA is mandatory and this is the last factor.
+    """
     user = _require_local_user(db, auth_user)
     credential = db.query(WebauthnCredential).filter_by(id=credential_id, user_id=user.id).one_or_none()
     if credential is None:

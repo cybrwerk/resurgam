@@ -105,7 +105,7 @@
   <div class="cover-subtitle">
     {{ report.customer_name }} ({{ report.customer_match_code }}) &#160;&#183;&#160;
     {{ report.date_from }} to {{ report.date_to }} &#160;&#183;&#160;
-    Generated {{ report.generated_at }}
+    Generated {{ report.generated_at | dt }}
   </div>
   <div class="cover-subtitle report-id">
     Report ID {{ report_id }}
@@ -155,7 +155,7 @@
     <div class="leg-title">{{ leg.leg|replace("_", " ")|title }}</div>
     <div class="leg-status-{{ leg.status }}">{{ leg.status|replace("_", " ")|upper }}</div>
     <div>{{ leg.detail }}</div>
-    {% if leg.attested_by %}<div class="muted">Attested by {{ leg.attested_by }} on {{ leg.attested_at }}</div>{% endif %}
+    {% if leg.attested_by %}<div class="muted">Attested by {{ leg.attested_by }} on {{ leg.attested_at | dt }}</div>{% endif %}
   </div>
   {% endfor %}
 </div>
@@ -166,7 +166,7 @@
 <table>
   <tr><th>Workload</th><th>Type</th><th>Namespace</th><th>Snapshot time</th><th>Size</th><th>Verify</th></tr>
   {% for e in report.backup_history %}
-  <tr><td>{{ e.workload_label }}</td><td>{{ e.backup_type }}</td><td>{{ e.namespace or "/" }}</td><td>{{ e.snapshot_time }}</td><td>{{ e.size_bytes or "--" }}</td><td class="verify-{{ e.verify_status }}">{{ e.verify_status }}</td></tr>
+  <tr><td>{{ e.workload_label }}</td><td>{{ e.backup_type }}</td><td>{{ e.namespace or "/" }}</td><td>{{ e.snapshot_time | dt }}</td><td>{{ e.size_bytes or "--" }}</td><td class="verify-{{ e.verify_status }}">{{ e.verify_status }}</td></tr>
   {% endfor %}
 </table>
 {% else %}
@@ -179,7 +179,7 @@
 <table>
   <tr><th>Workload</th><th>Policy</th><th>Status</th><th>Last backup</th><th>Last verify</th></tr>
   {% for e in report.policy_adherence %}
-  <tr><td>{{ e.workload_label }}</td><td>{{ e.policy_name or "none" }}</td><td class="status-{{ e.status }}">{{ e.status }}</td><td>{{ e.last_backup_at or "--" }}</td><td>{{ e.last_verify_status }}</td></tr>
+  <tr><td>{{ e.workload_label }}</td><td>{{ e.policy_name or "none" }}</td><td class="status-{{ e.status }}">{{ e.status }}</td><td>{{ (e.last_backup_at | dt) or "--" }}</td><td>{{ e.last_verify_status }}</td></tr>
   {% endfor %}
 </table>
 {% else %}
@@ -201,7 +201,7 @@
 <table>
   <tr><th>Source</th><th>Item</th><th>Status</th><th>When</th><th>Error</th></tr>
   {% for e in report.failed_jobs %}
-  <tr><td>{{ e.source }}</td><td>{{ e.label }}</td><td>{{ e.status }}</td><td>{{ e.occurred_at }}</td><td>{{ e.error_message or "--" }}</td></tr>
+  <tr><td>{{ e.source }}</td><td>{{ e.label }}</td><td>{{ e.status }}</td><td>{{ e.occurred_at | dt }}</td><td>{{ e.error_message or "--" }}</td></tr>
   {% endfor %}
 </table>
 {% else %}
@@ -214,7 +214,7 @@
 <table>
   <tr><th>When</th><th>Action</th><th>Target</th></tr>
   {% for e in report.audit_trail %}
-  <tr><td>{{ e.occurred_at }}</td><td>{{ e.action }}</td><td>{{ e.target_type or "--" }}</td></tr>
+  <tr><td>{{ e.occurred_at | dt }}</td><td>{{ e.action }}</td><td>{{ e.target_type or "--" }}</td></tr>
   {% endfor %}
 </table>
 {% else %}
@@ -240,7 +240,7 @@
 <table>
   <tr><th>Application group</th><th>Workload</th><th>Run status</th><th>Member status</th><th>Tested</th></tr>
   {% for e in report.restore_test_evidence %}
-  <tr><td>{{ e.application_group_name }}</td><td>{{ e.workload_label }}</td><td>{{ e.run_status }}</td><td>{{ e.member_status }}</td><td>{{ e.tested_at or "--" }}</td></tr>
+  <tr><td>{{ e.application_group_name }}</td><td>{{ e.workload_label }}</td><td>{{ e.run_status }}</td><td>{{ e.member_status }}</td><td>{{ (e.tested_at | dt) or "--" }}</td></tr>
   {% endfor %}
 </table>
 {% else %}
@@ -271,7 +271,7 @@
 <table>
   <tr><th>User</th><th>Role</th><th>Scope</th><th>Granted</th></tr>
   {% for e in report.access_control %}
-  <tr><td>{{ e.user_display_name }}</td><td>{{ e.role }}</td><td>{{ e.scope }}</td><td>{{ e.granted_at }}</td></tr>
+  <tr><td>{{ e.user_display_name }}</td><td>{{ e.role }}</td><td>{{ e.scope }}</td><td>{{ e.granted_at | dt }}</td></tr>
   {% endfor %}
 </table>
 {% else %}

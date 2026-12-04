@@ -174,6 +174,9 @@ def create_user(
 
 @router.get("", response_model=list[UserOut])
 def list_users(db: Session = Depends(get_db), _user=Depends(_require_platform_admin)) -> list[UserOut]:
+    """All user accounts (local, SSO and break-glass) with their role assignments and MFA state, oldest first.
+    Requires `platform_admin`.
+    """
     users = db.query(User).order_by(User.created_at).all()
     ids = [u.id for u in users]
     roles_by_user = _roles_by_user_id(db, ids)
@@ -187,6 +190,7 @@ def list_users(db: Session = Depends(get_db), _user=Depends(_require_platform_ad
 
 @router.get("/{user_id}", response_model=UserOut)
 def get_user(user_id: uuid.UUID, db: Session = Depends(get_db), _user=Depends(_require_platform_admin)) -> UserOut:
+    """One user account with its role assignments and MFA state. Requires `platform_admin`; 404 if it does not exist."""
     return _out(db, _get_user_or_404(db, user_id))
 
 
@@ -224,6 +228,10 @@ def _refuse_losing_the_last_platform_admin(db: Session, remaining: set[uuid.UUID
 def disable_user(
     user_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
 ) -> UserOut:
+    """Disables an account: it can no longer log in or use its API tokens. 409 `cannot_disable_self` for your own
+    account, 409 `last_platform_admin` if no other active platform admin would remain. Requires `platform_admin`;
+    audited as `user_disabled`.
+    """
     target = _get_user_or_404(db, user_id)
     if target.id == user.user_id:
         raise ResurgamApiError(
@@ -352,6 +360,7 @@ def reset_mfa(
 def enable_user(
     user_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
 ) -> UserOut:
+    """Re-enables a disabled account. Requires `platform_admin`; audited as `user_enabled`."""
     target = _get_user_or_404(db, user_id)
     target.disabled = False
     _record_audit(db, request, actor_user_id=user.user_id, action="user_enabled", target_id=target.id)
@@ -364,6 +373,9 @@ def enable_user(
 def list_role_assignments(
     user_id: uuid.UUID, db: Session = Depends(get_db), _user=Depends(_require_platform_admin)
 ) -> list[UserRoleAssignmentOut]:
+    """Every role assignment of one user (role, scope, and whether it was set manually or synced from OIDC groups).
+    Requires `platform_admin`.
+    """
     _get_user_or_404(db, user_id)
     rows = (
         db.query(UserRoleAssignment, Role)
@@ -391,6 +403,10 @@ def assign_role(
     db: Session = Depends(get_db),
     user=Depends(_require_platform_admin),
 ) -> UserRoleAssignmentOut:
+    """Grants a user a role at a scope (e.g. `restore_operator` for one customer). 400 `role_not_found`, 409
+    `assignment_exists` for an exact duplicate. The assignment is marked `manual`, so OIDC group sync never
+    removes it. Requires `platform_admin`; audited as `user_role_assigned`.
+    """
     _get_user_or_404(db, user_id)
     role = db.query(Role).filter_by(key=body.role.value).one_or_none()
     if role is None:
@@ -447,6 +463,10 @@ def unassign_role(
     db: Session = Depends(get_db),
     user=Depends(_require_platform_admin),
 ) -> None:
+    """Removes one role assignment from a user. 404 if it does not belong to this user; 409 `last_platform_admin` if
+    it is the last global platform admin grant of the last active platform admin. Requires `platform_admin`;
+    audited as `user_role_unassigned`.
+    """
     _get_user_or_404(db, user_id)
     assignment = db.query(UserRoleAssignment).filter_by(id=body.assignment_id, user_id=user_id).one_or_none()
     if assignment is None:

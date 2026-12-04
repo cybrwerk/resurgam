@@ -1,7 +1,9 @@
 import json
+import logging
 from datetime import UTC, datetime
 from urllib.parse import urlencode
 
+import httpx
 import webauthn
 from authlib.integrations.starlette_client import OAuthError
 from fastapi import APIRouter, Depends, Request
@@ -60,6 +62,7 @@ from resurgam_api.schemas.mfa import (
 )
 from resurgam_api.secrets.local_provider import LocalEncryptedSecretsProvider
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
@@ -409,6 +412,11 @@ def webauthn_authenticate_options(
     settings: Settings = Depends(get_settings),
     db: Session = Depends(get_db),
 ) -> WebauthnCeremonyOptionsOut:
+    """Second login step with a security key, part 1: takes the `challenge_token` from `POST /auth/local-login` and
+    returns WebAuthn request options for `navigator.credentials.get()` plus a short-lived `ceremony_token`. 401
+    `invalid_challenge` for an invalid or expired challenge; 400 `webauthn_not_enabled` if the account has no
+    security key.
+    """
     user = _resolve_mfa_challenge(body.challenge_token, settings, db)
     credentials = db.query(WebauthnCredential).filter_by(user_id=user.id).all()
     if not credentials:
@@ -437,6 +445,10 @@ def webauthn_authenticate(
     settings: Settings = Depends(get_settings),
     db: Session = Depends(get_db),
 ) -> BreakglassLoginResponse:
+    """Second login step with a security key, part 2: verifies the browser's assertion against the registered key and
+    returns a session token. 401 `invalid_challenge` (ceremony invalid or expired) or `invalid_credential`
+    (unknown key, failed verification -- audited as `mfa_webauthn_failed`).
+    """
     correlation_id = getattr(request.state, "correlation_id", None)
     try:
         user_id, challenge, _nickname = verify_webauthn_ceremony_token(
@@ -550,10 +562,21 @@ async def oidc_login(request: Request, settings: Settings = Depends(get_settings
     """Redirects the browser to authentik. PKCE verifier and nonce are
     stored by Authlib in the signed session cookie (SessionMiddleware,
     main.py) and read back in the callback below.
+
+    Without an issuer or client ID (SSO not set up) the browser is sent back
+    to the login page with `oidc_error=oidc_not_configured`; an identity
+    provider that cannot be reached gives `oidc_unavailable` -- never a raw
+    500 page.
     """
     config = resolve_effective_oidc_config(db, settings)
+    if not config.issuer or not config.client_id:
+        return _login_error_redirect(settings, "oidc_not_configured")
     oauth_client = get_oauth_client(config).authentik
-    return await oauth_client.authorize_redirect(request, config.redirect_uri)
+    try:
+        return await oauth_client.authorize_redirect(request, config.redirect_uri)
+    except (OAuthError, httpx.HTTPError, ValueError) as exc:
+        logger.warning("OIDC login: identity provider not usable: %s", exc)
+        return _login_error_redirect(settings, "oidc_unavailable")
 
 
 def _login_error_redirect(settings: Settings, code: str) -> RedirectResponse:
@@ -573,6 +596,11 @@ async def oidc_callback(
     settings: Settings = Depends(get_settings),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
+    """Redirect target of the OIDC provider after login (browser navigation, not an API call). Exchanges the
+    authorization code, creates or updates the user from the ID-token/userinfo claims and redirects to the
+    frontend with the session token in the URL fragment. On failure it redirects to
+    `/login?oidc_error=oidc_login_failed` or `oidc_provisioning_failed`; every attempt is audited.
+    """
     correlation_id = getattr(request.state, "correlation_id", None)
     config = resolve_effective_oidc_config(db, settings)
     oauth_client = get_oauth_client(config).authentik
@@ -621,6 +649,10 @@ async def oidc_callback(
 
 @router.get("/whoami", response_model=WhoAmIResponse)
 def whoami(user: AuthenticatedUser = Depends(get_current_user)) -> WhoAmIResponse:
+    """The authenticated caller: user ID, e-mail, display name, whether it is the break-glass account, the API token
+    ID when called with an API token, and every role assignment with its scope. Any authenticated user or API
+    token.
+    """
     return WhoAmIResponse(
         user_id=str(user.user_id),
         email=user.email,

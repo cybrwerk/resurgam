@@ -101,6 +101,10 @@ def probe_tls(
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
 ) -> TlsProbeResponse:
+    """Connects to `host:port` and returns the SHA-256 fingerprint of the certificate it presents, so the operator
+    can compare it with the one shown in PBS before pinning it (`tls_trust_mode=fingerprint`). No credentials are
+    sent and nothing is saved. 502 `tls_probe_failed` if the host cannot be reached. Requires `platform_admin`.
+    """
     try:
         fingerprint = fetch_peer_certificate_sha256(body.host, body.port, timeout=settings.connectivity_timeout_seconds)
     except OSError as exc:
@@ -143,6 +147,11 @@ def create_pbs_instance(
     settings: Settings = Depends(get_settings),
     user=Depends(_require_platform_admin),
 ) -> PbsInstanceOut:
+    """Registers a PBS instance with an API token (or with credentials, from which RESURGAM creates its own token).
+    In `fingerprint` mode the confirmed fingerprint is re-checked against the live host (409
+    `tls_fingerprint_mismatch`). Afterwards the instance's datastores are discovered and imported automatically
+    (unassigned); an unreachable PBS just discovers nothing yet. Requires `platform_admin`.
+    """
     if body.tls_trust_mode == TlsTrustMode.FINGERPRINT:
         try:
             observed = fetch_peer_certificate_sha256(
@@ -228,6 +237,9 @@ def list_pbs_instances(
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
 ) -> list[PbsInstanceOut]:
+    """All registered PBS instances, oldest first, with connection health, token ID (never the secret) and datastores
+    currently used by Instant Recovery. Requires `platform_admin`.
+    """
     instances = db.query(PbsInstance).order_by(PbsInstance.created_at).all()
     return [_to_out(db, settings, i) for i in instances]
 
@@ -246,6 +258,7 @@ def get_pbs_instance(
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
 ) -> PbsInstanceOut:
+    """One registered PBS instance (same fields as the list). Requires `platform_admin`."""
     return _to_out(db, settings, _get_instance_or_404(db, instance_id))
 
 
@@ -258,6 +271,10 @@ def update_pbs_instance(
     settings: Settings = Depends(get_settings),
     user=Depends(_require_platform_admin),
 ) -> PbsInstanceOut:
+    """Changes a PBS instance's name, host, port, TLS trust or token (omitted fields stay). A changed host/port/trust
+    is re-checked against the live certificate (409 `tls_fingerprint_mismatch`, 400 `fingerprint_required`).
+    Requires `platform_admin`.
+    """
     instance = _get_instance_or_404(db, instance_id)
 
     new_host = body.host if body.host is not None else instance.host
@@ -559,6 +576,11 @@ def set_datastore_maintenance_mode_endpoint(
     """Set (or, with `mode: null`, clear) a datastore's `maintenance-mode`.
     Requires `Datastore.Modify` on the PBS token (see
     `connectivity.pbs_api.set_datastore_maintenance_mode`).
+
+    Errors: 409 `instant_recovery_active` (confirm with
+    `confirm_instant_recovery`); 422 `maintenance_message_comma` when the PBS
+    cannot store a comma in `message` (PBS 4.2; nothing was changed); 502
+    `pbs_write_failed` for any other refusal by PBS.
     """
     instance = _get_instance_or_404(db, instance_id)
     if body.mode is not None and not body.confirm_instant_recovery:
@@ -591,6 +613,16 @@ def set_datastore_maintenance_mode_endpoint(
             message=body.message,
         )
     except PbsWriteError as exc:
+        if body.message and "," in body.message and "multiple values without a key" in str(exc):
+            # PBS 4.2 accepts the quoted message (`pbs_api._quote_property_value`)
+            # but then fails to write its own datastore.cfg with the comma in it
+            # (live 2026-12-03; PBS 4 before that stored it). Nothing was changed.
+            raise ResurgamApiError(
+                code="maintenance_message_comma",
+                message="This PBS cannot store a comma in the maintenance message. Remove the comma and try again.",
+                status_code=422,
+                details={"pbs_error": str(exc)},
+            ) from exc
         raise ResurgamApiError(code="pbs_write_failed", message=str(exc), status_code=502) from exc
 
     _record_audit(
@@ -772,6 +804,9 @@ def disable_pbs_instance(
     settings: Settings = Depends(get_settings),
     user=Depends(_require_platform_admin),
 ) -> PbsInstanceOut:
+    """Disables a PBS instance: the periodic collector sync and connection heartbeat skip it. Its data stays.
+    Requires `platform_admin`. Audited as `pbs_instance_disabled`.
+    """
     instance = _get_instance_or_404(db, instance_id)
     instance.disabled = True
     _record_audit(db, request, actor_user_id=user.user_id, action="pbs_instance_disabled", target_id=instance.id)
@@ -788,6 +823,9 @@ def enable_pbs_instance(
     settings: Settings = Depends(get_settings),
     user=Depends(_require_platform_admin),
 ) -> PbsInstanceOut:
+    """Re-enables a disabled PBS instance for collector sync and heartbeat. Requires `platform_admin`. Audited as
+    `pbs_instance_enabled`.
+    """
     instance = _get_instance_or_404(db, instance_id)
     instance.disabled = False
     _record_audit(db, request, actor_user_id=user.user_id, action="pbs_instance_enabled", target_id=instance.id)
@@ -804,6 +842,9 @@ def delete_pbs_instance(
     settings: Settings = Depends(get_settings),
     user=Depends(_require_platform_admin),
 ) -> None:
+    """Removes a PBS instance from RESURGAM together with its imported datastores, inventory and stored API token.
+    Nothing on PBS is changed. Requires `platform_admin`. Audited as `pbs_instance_deleted`.
+    """
     instance = _get_instance_or_404(db, instance_id)
     secret_ref = db.get(SecretReference, instance.api_token_secret_ref_id)
     reference_key = secret_ref.reference_key

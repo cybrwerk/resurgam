@@ -185,6 +185,10 @@ def probe_tls(
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
 ) -> TlsProbeResponse:
+    """Connects to `host:port` and returns the SHA-256 fingerprint of the certificate it presents, so the operator
+    can compare it with the one shown in PVE before pinning it (`tls_trust_mode=fingerprint`). No credentials are
+    sent and nothing is saved. 502 `tls_probe_failed` if the host cannot be reached. Requires `platform_admin`.
+    """
     try:
         fingerprint = fetch_peer_certificate_sha256(body.host, body.port, timeout=settings.connectivity_timeout_seconds)
     except OSError as exc:
@@ -210,6 +214,11 @@ def create_pve_cluster(
     settings: Settings = Depends(get_settings),
     user=Depends(_require_platform_admin),
 ) -> PveClusterOut:
+    """Registers a PVE cluster with an API token (or with credentials, from which RESURGAM creates its own token and
+    role). In `fingerprint` mode the confirmed fingerprint is re-checked against the live host (409
+    `tls_fingerprint_mismatch`). Linked PBS instances/datastores must exist (400). The lab uplink settings are
+    validated before anything is created on PVE. Requires `platform_admin`.
+    """
     # Before anything with side effects (credentials mode creates a token on PVE).
     raise_if_invalid(
         UplinkConfig(
@@ -340,6 +349,9 @@ def list_pve_clusters(
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
 ) -> list[PveClusterOut]:
+    """All registered PVE clusters, oldest first, with connection health, restore and Recovery Lab settings and token
+    ID (never the secret). Requires `platform_admin`.
+    """
     clusters = db.query(PveCluster).order_by(PveCluster.created_at).all()
     return [_to_out(db, c, settings) for c in clusters]
 
@@ -358,6 +370,7 @@ def get_pve_cluster(
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
 ) -> PveClusterOut:
+    """One registered PVE cluster (same fields as the list). Requires `platform_admin`."""
     return _to_out(db, _get_cluster_or_404(db, cluster_id), settings)
 
 
@@ -370,6 +383,10 @@ def update_pve_cluster(
     settings: Settings = Depends(get_settings),
     user=Depends(_require_platform_admin),
 ) -> PveClusterOut:
+    """Changes a PVE cluster's connection, restore and Recovery Lab settings; omitted fields stay (see the request
+    schema for which fields accept `null` to clear). A changed host/port/trust is re-checked against the live
+    certificate. The uplink settings are validated on the merged result. Requires `platform_admin`.
+    """
     cluster = _get_cluster_or_404(db, cluster_id)
 
     new_host = body.host if body.host is not None else cluster.host
@@ -1066,6 +1083,10 @@ def create_pve_cluster_backup_job(
     settings: Settings = Depends(get_settings),
     user=Depends(_require_platform_admin),
 ) -> VzdumpJobOut:
+    """Creates a vzdump backup job on the PVE cluster; RESURGAM picks the job ID (`resurgam-<hex>`). Returns the job
+    as PVE stored it. 502 `pve_write_failed` with PVE's own error text if PVE rejects the change. Requires
+    `platform_admin`. Audited as `pve_backup_job_created`.
+    """
     cluster = _get_cluster_or_404(db, cluster_id)
     trust, token = _cluster_trust_and_token(db, settings, cluster)
     # Confirmed live (2026-09-26): POST /cluster/backup's response body
@@ -1164,6 +1185,10 @@ def delete_pve_cluster_backup_job(
     settings: Settings = Depends(get_settings),
     user=Depends(_require_platform_admin),
 ) -> None:
+    """Deletes a vzdump backup job on the PVE cluster, plus RESURGAM's customer override and any scheduled re-enable
+    for it. 502 `pve_write_failed` with PVE's own error text if PVE rejects the change. Requires `platform_admin`.
+    Audited as `pve_backup_job_deleted`.
+    """
     cluster = _get_cluster_or_404(db, cluster_id)
     trust, token = _cluster_trust_and_token(db, settings, cluster)
     try:
@@ -1253,6 +1278,10 @@ def unassign_backup_job_customer(
     settings: Settings = Depends(get_settings),
     user=Depends(_require_platform_admin),
 ) -> VzdumpJobOut:
+    """Removes the job's customer override; its customer is derived from its target datastore again. 404
+    `pve_vzdump_job_not_found` if the job does not exist on PVE. Requires `platform_admin`. Audited as
+    `pve_backup_job_customer_unassigned`.
+    """
     cluster = _get_cluster_or_404(db, cluster_id)
     trust, token = _cluster_trust_and_token(db, settings, cluster)
     job = _get_backup_job_or_404(cluster, job_id, trust, token, settings)
@@ -1301,6 +1330,10 @@ def disable_pve_cluster(
     settings: Settings = Depends(get_settings),
     user=Depends(_require_platform_admin),
 ) -> PveClusterOut:
+    """Disables a PVE cluster in RESURGAM: the heartbeat and name resolution skip it, and it cannot be used as a
+    restore or lab target. Nothing on PVE is changed. Requires `platform_admin`. Audited as
+    `pve_cluster_disabled`.
+    """
     cluster = _get_cluster_or_404(db, cluster_id)
     cluster.disabled = True
     _record_audit(db, request, actor_user_id=user.user_id, action="pve_cluster_disabled", target_id=cluster.id)
@@ -1317,6 +1350,7 @@ def enable_pve_cluster(
     settings: Settings = Depends(get_settings),
     user=Depends(_require_platform_admin),
 ) -> PveClusterOut:
+    """Re-enables a disabled PVE cluster. Requires `platform_admin`. Audited as `pve_cluster_enabled`."""
     cluster = _get_cluster_or_404(db, cluster_id)
     cluster.disabled = False
     _record_audit(db, request, actor_user_id=user.user_id, action="pve_cluster_enabled", target_id=cluster.id)
@@ -1333,6 +1367,10 @@ def delete_pve_cluster(
     settings: Settings = Depends(get_settings),
     user=Depends(_require_platform_admin),
 ) -> None:
+    """Removes a PVE cluster from RESURGAM with its stored token, PBS/datastore links and ended disk mounts. 409
+    `pve_cluster_has_active_disk_mounts` while disk mounts are still active. Nothing on PVE is changed. Requires
+    `platform_admin`. Audited as `pve_cluster_deleted`.
+    """
     cluster = _get_cluster_or_404(db, cluster_id)
     # Disk mounts reference their cluster (RESTRICT): an active one still has a
     # helper VM and mapped disks on it -- stop it first. Ended ones are only

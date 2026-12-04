@@ -10,21 +10,52 @@ FileIndexMethod = Literal["external_mount", "guest_exec_live", "guest_exec_ephem
 class BackupGroupOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID
-    datastore_id: UUID
-    namespace: str
-    backup_type: str
-    backup_id: str
-    resolved_name: str | None
-    owner: str | None
-    last_backup_at: datetime | None
-    last_verify_status: str
-    protection_policy_id: UUID | None
-    protection_status: str
-    customer_id: UUID | None
-    effective_customer_id: UUID | None
-    file_index_enabled: bool
-    file_index_exclude_patterns: list[str]
+    id: UUID = Field(
+        description="Backup group ID in RESURGAM.",
+    )
+    datastore_id: UUID = Field(
+        description="Datastore the group is on.",
+    )
+    namespace: str = Field(
+        description="PBS namespace; empty = root.",
+    )
+    backup_type: str = Field(
+        description="`vm`, `ct` or `host`.",
+    )
+    backup_id: str = Field(
+        description="PBS backup ID, usually the VMID, e.g. `105`.",
+    )
+    resolved_name: str | None = Field(
+        description="Workload name from the PBS group notes or, as fallback, from the linked PVE cluster; null if "
+        "unknown.",
+    )
+    owner: str | None = Field(
+        description="PBS owner of the group (user or token), e.g. `backup@pbs!pve1`.",
+    )
+    last_backup_at: datetime | None = Field(
+        description="Time of the newest snapshot.",
+    )
+    last_verify_status: str = Field(
+        description="Verify state of the newest snapshot: `ok`, `failed`, `none` (not verified) or `unknown`.",
+    )
+    protection_policy_id: UUID | None = Field(
+        description="Assigned protection policy; null = none.",
+    )
+    protection_status: str = Field(
+        description="`ok`, `warning`, `critical`, or `unknown` (no policy assigned).",
+    )
+    customer_id: UUID | None = Field(
+        description="The group's own customer override; null = follows its datastore.",
+    )
+    effective_customer_id: UUID | None = Field(
+        description="Customer the group actually belongs to (override, else the datastore's customer).",
+    )
+    file_index_enabled: bool = Field(
+        description="Whether File Indexing is enabled for this group.",
+    )
+    file_index_exclude_patterns: list[str] = Field(
+        description="Regex patterns of paths left out of the File Index.",
+    )
     file_index_method: FileIndexMethod = Field(
         description="How this group is indexed: 'external_mount' (PBS file-restore/catalog tools, default), "
         "'guest_exec_live' (a PVE hookscript indexes the live production VM at its own real backup's completion), "
@@ -36,7 +67,9 @@ class BackupGroupOut(BaseModel):
         "where resurgam-lab-agent sets the hookscript. Distinct from any lab-compute cluster used for "
         "'guest_exec_ephemeral'.",
     )
-    last_synced_at: datetime
+    last_synced_at: datetime = Field(
+        description="When the collector last saw this group on PBS.",
+    )
     superseded_at: datetime | None = Field(
         default=None,
         description=(
@@ -75,11 +108,22 @@ class BackupGroupOut(BaseModel):
 
 
 class SetFileIndexExcludePatternsRequest(BaseModel):
-    patterns: list[str]
+    patterns: list[str] = Field(
+        description="Regular expressions (Python syntax, case-insensitive) matched with search against each file's path "
+        "inside the backup; matching files and folders are left out of the File Index, e.g. "
+        "`(^|/)Windows/WinSxS(/|$)`. Replaces the whole list; `[]` indexes everything. An invalid pattern is "
+        "rejected with 400 `invalid_pattern`.",
+    )
 
 
 class SetFileIndexMethodRequest(BaseModel):
-    method: FileIndexMethod
+    method: FileIndexMethod = Field(
+        description="How this group is indexed: `external_mount` (default; PBS file-restore/catalog tools read the backup"
+        " from outside), `guest_exec_live` (resurgam-lab-agent's hookscript indexes the running production VM"
+        " via the guest agent after each real backup; needs `guest_exec_live_pve_cluster_id`) or "
+        "`guest_exec_ephemeral` (boots a disposable clone of the snapshot on the customer's lab cluster, "
+        "indexes it, destroys it; needs the customer's guest-exec settings).",
+    )
     guest_exec_live_pve_cluster_id: UUID | None = Field(
         default=None,
         description="Required when method is 'guest_exec_live' -- the PVE cluster hosting this group's "

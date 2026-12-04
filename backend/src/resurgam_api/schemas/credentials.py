@@ -32,8 +32,10 @@ class CredentialOut(BaseModel):
 class RotateCredentialRequest(BaseModel):
     new_value: str = Field(
         min_length=1,
-        description="The new token, combined: `user@realm!tokenname=secret` (PVE) or `user@realm!tokenname:secret` "
-        "(PBS). Never returned by any endpoint.",
+        description="The new API token in combined form: `user@realm!tokenname:secret` for PBS, "
+        "`user@realm!tokenname=secret` for PVE. Replaces the stored value as-is (stored encrypted, not "
+        "checked against the server -- run the instance's connection test afterwards). Never returned by any "
+        "endpoint.",
     )
     expires_at: datetime | None = Field(
         default=None,
