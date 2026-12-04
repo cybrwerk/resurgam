@@ -22,6 +22,19 @@ Fixes from the full function test of 0.3.3 against PVE 9.3.1 and PBS 4.2 (2026-1
   at the next checkpoint of a running scheduled job (minutes instead of hours on large VMs).
 - **Recovery Evidence PDF**: dates and times read `2026-12-03 11:27 UTC` instead of
   `2026-12-03 11:27:53.419450+00:00`.
+- **File indexing of VMs is much faster.** Each directory looked up the group's previous entries
+  without a fitting index, a full table scan (4.2 s per directory on a 6.2M-row index, 5-9 hours for
+  a 229k-file VM). It now uses the snapshot/path index (45 ms). If the `proxmox-file-restore`
+  helper VM stops answering mid-walk ("client error (Connect)"), the directory is tried again
+  instead of failing the job.
+- **Allowed restore storages are enforced.** A PVE cluster's `allowed_target_storages` was stored
+  but not checked. A restore plan or Instant Recovery to another storage now fails its storage
+  check, and the Restore Center only offers allowed storages. Empty list = every storage.
+- **Cancelling a YARA scan takes effect sooner**: also while disks are mapped and the helper VM
+  boots, not only once it is scanning. Needs the lab agent update.
+- **Instant Recovery "Move to storage" shows a percent** per disk, read from PVE's move task.
+- **Guest-exec indexing after a backup** books the job against the snapshot that backup made, not
+  a newer one, when the lab agent relays the trigger late.
 
 ## 0.3.3
 
