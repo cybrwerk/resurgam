@@ -1,7 +1,9 @@
 import json
+import logging
 from datetime import UTC, datetime
 from urllib.parse import urlencode
 
+import httpx
 import webauthn
 from authlib.integrations.starlette_client import OAuthError
 from fastapi import APIRouter, Depends, Request
@@ -60,6 +62,7 @@ from resurgam_api.schemas.mfa import (
 )
 from resurgam_api.secrets.local_provider import LocalEncryptedSecretsProvider
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
@@ -559,10 +562,21 @@ async def oidc_login(request: Request, settings: Settings = Depends(get_settings
     """Redirects the browser to authentik. PKCE verifier and nonce are
     stored by Authlib in the signed session cookie (SessionMiddleware,
     main.py) and read back in the callback below.
+
+    Without an issuer or client ID (SSO not set up) the browser is sent back
+    to the login page with `oidc_error=oidc_not_configured`; an identity
+    provider that cannot be reached gives `oidc_unavailable` -- never a raw
+    500 page.
     """
     config = resolve_effective_oidc_config(db, settings)
+    if not config.issuer or not config.client_id:
+        return _login_error_redirect(settings, "oidc_not_configured")
     oauth_client = get_oauth_client(config).authentik
-    return await oauth_client.authorize_redirect(request, config.redirect_uri)
+    try:
+        return await oauth_client.authorize_redirect(request, config.redirect_uri)
+    except (OAuthError, httpx.HTTPError, ValueError) as exc:
+        logger.warning("OIDC login: identity provider not usable: %s", exc)
+        return _login_error_redirect(settings, "oidc_unavailable")
 
 
 def _login_error_redirect(settings: Settings, code: str) -> RedirectResponse:

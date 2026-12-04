@@ -4,6 +4,25 @@ Release notes for RESURGAM appliance releases. One `## <version>` section per re
 first -- `appliance/release/build-bundle.sh` copies the section for the version in `VERSION` into
 the signed update bundle, where the appliance's Updates page shows it before you apply it.
 
+## Unreleased
+
+Fixes from the full function test of 0.3.3 against PVE 9.3.1 and PBS 4.2 (2026-12-03):
+
+- **No more HTTP 500 for long secrets.** bcrypt 5 refuses input over 72 bytes. A local or break-glass
+  login with a longer password now gets the normal "wrong password" answer, and setting such a
+  password is refused with `password_too_long` (422). A `/lab-agent/*` call with a user session
+  instead of the agent's token now gets 401 instead of 500. Passwords stored before keep working.
+- **Single sign-on without a provider**: `GET /auth/oidc/login` sends the browser back to the login
+  page with "Single sign-on is not set up" (`oidc_not_configured`), or "provider cannot be reached"
+  (`oidc_unavailable`), instead of an error page.
+- **Maintenance mode message with a comma**: PBS 4.2 accepts it but then fails to write its own
+  datastore config. RESURGAM now says so (`maintenance_message_comma`, 422; nothing was changed on
+  the PBS) instead of an opaque PBS error.
+- **"Index now" no longer waits behind scheduled indexing**: manual file-index jobs are taken first,
+  at the next checkpoint of a running scheduled job (minutes instead of hours on large VMs).
+- **Recovery Evidence PDF**: dates and times read `2026-12-03 11:27 UTC` instead of
+  `2026-12-03 11:27:53.419450+00:00`.
+
 ## 0.3.3
 
 Change rate, change anomalies and a YARA malware scan on top of 0.3.2, plus fixes for PVE 9.3. Update

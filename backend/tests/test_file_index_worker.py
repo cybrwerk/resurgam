@@ -181,6 +181,30 @@ def test_claim_next_index_job_is_fifo_and_marks_running(client, platform_admin_h
     assert claimed.last_heartbeat_at is not None
 
 
+def test_claim_next_index_job_puts_manual_jobs_before_scheduled_ones(
+    client, platform_admin_headers, db_session, monkeypatch
+):
+    """0.3.3 function test: a scheduled VM job that went back to `pending` at
+    its budget checkpoint was re-claimed for hours while "Index now" waited."""
+    from resurgam_api.worker.file_index_worker import _claim_next_index_job
+
+    customer_id, group_id, snapshot_id = _setup_group(client, platform_admin_headers, db_session, monkeypatch)
+    scheduled = _make_index_job(
+        db_session,
+        group_id,
+        snapshot_id,
+        customer_id,
+        trigger="scheduled",
+        pending_paths=["/drive-scsi0.img.fidx/part/1"],
+    )
+    scheduled.created_at = datetime.now(UTC) - timedelta(hours=6)
+    db_session.commit()
+    manual = _make_index_job(db_session, group_id, snapshot_id, customer_id, trigger="manual")
+
+    assert _claim_next_index_job(db_session) == manual.id
+    assert _claim_next_index_job(db_session) == scheduled.id
+
+
 def test_claim_next_index_job_also_claims_paused_jobs(client, platform_admin_headers, db_session, monkeypatch):
     """A `paused` job (waiting for its time window) is claimable exactly
     like `pending` -- the only difference is whether it has progress to

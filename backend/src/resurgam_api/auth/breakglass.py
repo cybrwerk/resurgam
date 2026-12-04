@@ -1,6 +1,6 @@
-import bcrypt
 from sqlalchemy.orm import Session
 
+from resurgam_api.auth.bcrypt_secrets import check_secret
 from resurgam_api.config import Settings
 from resurgam_api.models.identity import Role, RoleKey, ScopeType, User, UserRoleAssignment
 
@@ -14,7 +14,7 @@ def verify_credentials(settings: Settings, username: str, password: str) -> bool
         return False
     if not settings.breakglass_password_hash:
         return False
-    return bcrypt.checkpw(password.encode("utf-8"), settings.breakglass_password_hash.encode("utf-8"))
+    return check_secret(password, settings.breakglass_password_hash)
 
 
 def get_or_create_breakglass_user(db: Session, settings: Settings) -> User:
