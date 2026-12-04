@@ -171,6 +171,11 @@ def create_application_group(
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> ApplicationGroupOut:
+    """Creates an application group: a set of VMs that Recovery Lab restores, boots in `startup_order` and health-
+    checks together, plus its lab network and optional schedule. 400 `customer_not_found` /
+    `backup_group_not_found`. Needs `restore_operator` for the group's customer, or `platform_admin` (404
+    otherwise). Audited as `application_group_created`.
+    """
     require_restore_access_for_customer(user, body.customer_id)
     if db.get(Customer, body.customer_id) is None:
         raise ResurgamApiError(code="customer_not_found", message="Customer not found.", status_code=400)
@@ -216,6 +221,9 @@ def create_application_group(
 def list_application_groups(
     db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
 ) -> list[ApplicationGroupOut]:
+    """Application groups sorted by name with their members. Platform admins see all; other users only groups of
+    customers they hold a customer-scoped role for.
+    """
     visible = visible_customer_ids(user)
     query = db.query(ApplicationGroup).order_by(ApplicationGroup.name)
     if visible is not None:
@@ -227,6 +235,7 @@ def list_application_groups(
 def get_application_group(
     group_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
 ) -> ApplicationGroupOut:
+    """One application group with its members. Any authenticated user with a role for its customer (404 otherwise)."""
     return _out(db, _get_group_or_404(db, group_id, user))
 
 
@@ -238,6 +247,11 @@ def update_application_group(
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> ApplicationGroupOut:
+    """Changes an application group; omitted fields stay. `members` replaces the whole member list (409
+    `application_group_member_has_runs` when removing a member with lab run history). Enabling the schedule needs
+    interval, cluster, node and storage (400 `invalid_lab_schedule`). Needs `restore_operator` for the group's
+    customer, or `platform_admin` (404 otherwise). Audited as `application_group_updated`.
+    """
     group = _get_group_or_404(db, group_id, user)
     require_restore_access_for_customer(user, group.customer_id)
 
@@ -315,6 +329,10 @@ def delete_application_group(
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> None:
+    """Deletes an application group. 409 `application_group_has_runs` if Recovery Lab runs were recorded for it
+    (their history is kept). Needs `restore_operator` for the group's customer, or `platform_admin` (404
+    otherwise). Audited as `application_group_deleted`.
+    """
     group = _get_group_or_404(db, group_id, user)
     require_restore_access_for_customer(user, group.customer_id)
 

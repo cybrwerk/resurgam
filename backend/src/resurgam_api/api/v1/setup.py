@@ -46,6 +46,9 @@ def _has_platform_admin(db: Session) -> bool:
 
 @router.get("/status", response_model=SetupStatusOut)
 def get_setup_status(db: Session = Depends(get_db), settings: Settings = Depends(get_settings)) -> SetupStatusOut:
+    """Whether the first-boot setup wizard must run (`needs_setup`: no real platform admin exists yet) and whether
+    KVM is available for file restore. No auth required -- the login page calls it before anyone can log in.
+    """
     state_file = Path(settings.host_capabilities_file) if settings.host_capabilities_file else None
     kvm = read_kvm_status(state_file)
     return SetupStatusOut(needs_setup=not _has_platform_admin(db), kvm_available=kvm.available, kvm_detail=kvm.detail)
@@ -53,6 +56,10 @@ def get_setup_status(db: Session = Depends(get_db), settings: Settings = Depends
 
 @router.post("/complete", response_model=UserOut)
 def complete_setup(body: SetupCompleteRequest, request: Request, db: Session = Depends(get_db)) -> UserOut:
+    """Creates the very first local account and grants it `platform_admin` (global). No auth required, but works only
+    once: 409 `setup_already_complete` as soon as a real platform admin exists, 409 `email_taken` if the address
+    is in use. Audited as `setup_completed`. Log in afterwards with `POST /auth/local-login`.
+    """
     if _has_platform_admin(db):
         raise ResurgamApiError(
             code="setup_already_complete", message="Setup has already been completed.", status_code=409

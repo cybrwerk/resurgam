@@ -51,6 +51,10 @@ def create_protection_policy(
     db: Session = Depends(get_db),
     user=Depends(_require_platform_admin),
 ) -> ProtectionPolicyOut:
+    """Creates a protection policy (expected backup interval, hard limit, verify deadline, minimum snapshots) for one
+    customer. 400 `customer_not_found`, 409 `protection_policy_name_taken`. Requires `platform_admin`; audited as
+    `protection_policy_created`.
+    """
     if db.get(Customer, body.customer_id) is None:
         raise ResurgamApiError(code="customer_not_found", message="Customer not found.", status_code=400)
 
@@ -90,6 +94,9 @@ def create_protection_policy(
 def list_protection_policies(
     db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
 ) -> list[ProtectionPolicyOut]:
+    """Protection policies sorted by name. Platform admins see all; other users only those of customers they hold a
+    customer-scoped role for.
+    """
     visible = visible_customer_ids(user)
     query = db.query(ProtectionPolicy).order_by(ProtectionPolicy.name)
     if visible is not None:
@@ -101,6 +108,9 @@ def list_protection_policies(
 def get_protection_policy(
     policy_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
 ) -> ProtectionPolicyOut:
+    """One protection policy. Any authenticated user; non-admins see only customers they hold a customer-scoped role
+    for (404 otherwise).
+    """
     return ProtectionPolicyOut.model_validate(get_policy_in_scope_or_404(db, policy_id, user))
 
 
@@ -108,6 +118,9 @@ def get_protection_policy(
 def delete_protection_policy(
     policy_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
 ) -> None:
+    """Deletes a protection policy. Backup groups that used it keep running without a policy (status `unknown`).
+    Requires `platform_admin`; audited as `protection_policy_deleted`.
+    """
     policy = db.get(ProtectionPolicy, policy_id)
     if policy is None:
         raise ResurgamApiError(code="not_found", message="Protection policy not found.", status_code=404)

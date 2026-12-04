@@ -229,6 +229,12 @@ def list_lab_agent_jobs(
 def claim_lab_agent_job(
     member_id: uuid.UUID, db: Session = Depends(get_db), authorization: str | None = Header(default=None)
 ) -> None:
+    """The lab agent claims a queued Recovery Lab member (from `GET /lab-agent/jobs`) before mapping and booting it:
+    the member moves from `queued` to `mounting`. 409 `not_queued` if it was already claimed. Called by resurgam-
+    lab-agent with its cluster's bearer token (`POST /pve-clusters/{id}/lab-agent-token` or node pairing), never
+    with a user session; 401 for a missing or wrong token. Only jobs on the token's own cluster are visible (404
+    otherwise).
+    """
     cluster = _require_lab_agent(db, authorization)
     # Locked read: two concurrent claims for the same member (two agent
     # instances, or one instance's retried poll after a slow response)
@@ -608,6 +614,12 @@ def _decide_since_and_full(
 def claim_lab_agent_file_index_job(
     job_id: uuid.UUID, db: Session = Depends(get_db), authorization: str | None = Header(default=None)
 ) -> LabAgentFileIndexClaimOut:
+    """The lab agent claims a pending guest-exec File Index job: it becomes `running`, and the response says whether
+    to walk everything (`since` null, `is_full_reindex`) or only files changed since `since`. 409 `not_pending` if
+    it was already claimed. Called by resurgam-lab-agent with its cluster's bearer token (`POST /pve-
+    clusters/{id}/lab-agent-token` or node pairing), never with a user session; 401 for a missing or wrong token.
+    Only jobs on the token's own cluster are visible (404 otherwise).
+    """
     cluster = _require_lab_agent(db, authorization)
     job = _guest_exec_job_or_404(db, job_id, cluster, for_update=True)
     if job.status != "pending":
@@ -741,6 +753,11 @@ def report_lab_agent_file_index_job_status(
     db: Session = Depends(get_db),
     authorization: str | None = Header(default=None),
 ) -> None:
+    """The lab agent finishes a running guest-exec File Index job (`completed` or `failed`). 409 `not_running` if the
+    job is not running. Called by resurgam-lab-agent with its cluster's bearer token (`POST /pve-
+    clusters/{id}/lab-agent-token` or node pairing), never with a user session; 401 for a missing or wrong token.
+    Only jobs on the token's own cluster are visible (404 otherwise).
+    """
     cluster = _require_lab_agent(db, authorization)
     job = _guest_exec_job_or_404(db, job_id, cluster)
     if job.status != "running":

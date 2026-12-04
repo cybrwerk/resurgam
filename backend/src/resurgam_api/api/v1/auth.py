@@ -412,6 +412,11 @@ def webauthn_authenticate_options(
     settings: Settings = Depends(get_settings),
     db: Session = Depends(get_db),
 ) -> WebauthnCeremonyOptionsOut:
+    """Second login step with a security key, part 1: takes the `challenge_token` from `POST /auth/local-login` and
+    returns WebAuthn request options for `navigator.credentials.get()` plus a short-lived `ceremony_token`. 401
+    `invalid_challenge` for an invalid or expired challenge; 400 `webauthn_not_enabled` if the account has no
+    security key.
+    """
     user = _resolve_mfa_challenge(body.challenge_token, settings, db)
     credentials = db.query(WebauthnCredential).filter_by(user_id=user.id).all()
     if not credentials:
@@ -440,6 +445,10 @@ def webauthn_authenticate(
     settings: Settings = Depends(get_settings),
     db: Session = Depends(get_db),
 ) -> BreakglassLoginResponse:
+    """Second login step with a security key, part 2: verifies the browser's assertion against the registered key and
+    returns a session token. 401 `invalid_challenge` (ceremony invalid or expired) or `invalid_credential`
+    (unknown key, failed verification -- audited as `mfa_webauthn_failed`).
+    """
     correlation_id = getattr(request.state, "correlation_id", None)
     try:
         user_id, challenge, _nickname = verify_webauthn_ceremony_token(
@@ -587,6 +596,11 @@ async def oidc_callback(
     settings: Settings = Depends(get_settings),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
+    """Redirect target of the OIDC provider after login (browser navigation, not an API call). Exchanges the
+    authorization code, creates or updates the user from the ID-token/userinfo claims and redirects to the
+    frontend with the session token in the URL fragment. On failure it redirects to
+    `/login?oidc_error=oidc_login_failed` or `oidc_provisioning_failed`; every attempt is audited.
+    """
     correlation_id = getattr(request.state, "correlation_id", None)
     config = resolve_effective_oidc_config(db, settings)
     oauth_client = get_oauth_client(config).authentik
@@ -635,6 +649,10 @@ async def oidc_callback(
 
 @router.get("/whoami", response_model=WhoAmIResponse)
 def whoami(user: AuthenticatedUser = Depends(get_current_user)) -> WhoAmIResponse:
+    """The authenticated caller: user ID, e-mail, display name, whether it is the break-glass account, the API token
+    ID when called with an API token, and every role assignment with its scope. Any authenticated user or API
+    token.
+    """
     return WhoAmIResponse(
         user_id=str(user.user_id),
         email=user.email,

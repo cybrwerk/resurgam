@@ -116,6 +116,9 @@ def get_datastore_in_scope_or_404(db: Session, datastore_id: uuid.UUID, user: Au
 def list_datastores_endpoint(
     db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
 ) -> list[DatastoreOut]:
+    """Imported PBS datastores, oldest first, with their customer assignment and role. Platform admins see all; other
+    users only datastores assigned to a customer they hold a customer-scoped role for.
+    """
     visible = visible_customer_ids(user)
     datastores = db.query(Datastore).order_by(Datastore.created_at).all()
 
@@ -134,6 +137,9 @@ def list_datastores_endpoint(
 def get_datastore(
     datastore_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
 ) -> DatastoreOut:
+    """One imported datastore with its customer assignment. Any authenticated user with access to its customer (404
+    otherwise).
+    """
     return to_out(db, get_datastore_in_scope_or_404(db, datastore_id, user))
 
 
@@ -145,6 +151,10 @@ def assign_customer(
     db: Session = Depends(get_db),
     user=Depends(_require_platform_admin),
 ) -> DatastoreOut:
+    """Assigns the datastore to a customer with a role (`primary`/`offsite`), replacing any existing assignment. Its
+    backup groups belong to that customer unless a group has its own override. 400 `customer_not_found`. Requires
+    `platform_admin`; audited as `datastore_customer_assigned`.
+    """
     datastore = db.get(Datastore, datastore_id)
     if datastore is None:
         raise ResurgamApiError(code="not_found", message="Datastore not found.", status_code=404)
@@ -175,6 +185,9 @@ def assign_customer(
 def unassign_customer(
     datastore_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
 ) -> DatastoreOut:
+    """Removes the datastore's customer assignment (no-op if there is none). Groups without their own customer
+    override then belong to no customer. Requires `platform_admin`; audited as `datastore_customer_unassigned`.
+    """
     datastore = db.get(Datastore, datastore_id)
     if datastore is None:
         raise ResurgamApiError(code="not_found", message="Datastore not found.", status_code=404)
@@ -194,6 +207,10 @@ def unassign_customer(
 def delete_datastore(
     datastore_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
 ) -> None:
+    """Removes the datastore from RESURGAM, together with its backup groups, snapshots, usage history and customer
+    assignment. The datastore and its backups on PBS are not touched; it can be imported again later. Requires
+    `platform_admin`; audited as `datastore_deleted`.
+    """
     datastore = db.get(Datastore, datastore_id)
     if datastore is None:
         raise ResurgamApiError(code="not_found", message="Datastore not found.", status_code=404)

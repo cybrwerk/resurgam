@@ -12,11 +12,18 @@ router = APIRouter(tags=["system"])
 
 @router.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
+    """Liveness probe: always returns `{"status": "ok"}` while the API process answers. No auth required. Does not
+    touch the database -- use `GET /readiness` for that.
+    """
     return HealthResponse()
 
 
 @router.get("/readiness", response_model=ReadinessResponse)
 def readiness(db: Session = Depends(get_db)) -> ReadinessResponse:
+    """Readiness probe: runs `SELECT 1` against the database. Returns `status=ready, database=ok`, or
+    `status=degraded, database=unreachable` (still HTTP 200) when the database cannot be reached. No auth
+    required.
+    """
     try:
         db.execute(text("SELECT 1"))
     except SQLAlchemyError:

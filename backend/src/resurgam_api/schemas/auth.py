@@ -4,19 +4,34 @@ from resurgam_api.models.identity import ScopeType
 
 
 class BreakglassLoginRequest(BaseModel):
-    username: str
-    password: str
+    username: str = Field(
+        description="Break-glass user name, as set in the appliance's `.env` (`BREAKGLASS_USERNAME`).",
+    )
+    password: str = Field(
+        description="Break-glass password from the appliance's `.env`.",
+    )
 
 
 class BreakglassLoginResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-    expires_in: int
+    access_token: str = Field(
+        description="Session token (JWT); send it as `Authorization: Bearer <token>`.",
+    )
+    token_type: str = Field(
+        default="bearer",
+        description="Always `bearer`.",
+    )
+    expires_in: int = Field(
+        description="Lifetime of the token in seconds.",
+    )
 
 
 class LocalLoginRequest(BaseModel):
-    email: str
-    password: str
+    email: str = Field(
+        description="E-mail address of the local account, e.g. `admin@example.com`.",
+    )
+    password: str = Field(
+        description="The account's local password.",
+    )
 
 
 class LocalLoginResponse(BaseModel):
@@ -29,7 +44,10 @@ class LocalLoginResponse(BaseModel):
 
     mfa_required: bool = Field(description="True: verify a second factor with `challenge_token` next.")
     access_token: str | None = Field(default=None, description="The session token, when no further step is needed.")
-    token_type: str = "bearer"
+    token_type: str = Field(
+        default="bearer",
+        description="Always `bearer`.",
+    )
     expires_in: int | None = Field(
         default=None, description="Lifetime in seconds of `access_token` (or of `enrollment_token`)."
     )
@@ -56,31 +74,59 @@ class MfaEnrollmentCompleteRequest(BaseModel):
 
 
 class VerifyTotpRequest(BaseModel):
-    challenge_token: str
-    code: str
+    challenge_token: str = Field(
+        description="The `challenge_token` returned by `POST /auth/local-login` (valid for a few minutes).",
+    )
+    code: str = Field(
+        description="Current 6-digit code from the authenticator app.",
+    )
 
 
 class VerifyRecoveryCodeRequest(BaseModel):
-    challenge_token: str
-    code: str
+    challenge_token: str = Field(
+        description="The `challenge_token` returned by `POST /auth/local-login` (valid for a few minutes).",
+    )
+    code: str = Field(
+        description="One unused recovery code; it is used up by this login.",
+    )
 
 
 class ChangePasswordRequest(BaseModel):
-    current_password: str
-    new_password: str
+    current_password: str = Field(
+        description="The account's current password; checked first.",
+    )
+    new_password: str = Field(
+        description="The new password; replaces the current one immediately.",
+    )
 
 
 class RoleAssignmentOut(BaseModel):
-    role: str
-    scope_type: ScopeType
-    scope_id: str | None = None
+    role: str = Field(
+        description="Role key: `viewer`, `backup_operator`, `restore_operator`, `customer_admin`, `auditor` or "
+        "`platform_admin`.",
+    )
+    scope_type: ScopeType = Field(
+        description="Where the role applies: `global`, `customer`, `pbs_instance`, `datastore` or `pve_cluster`.",
+    )
+    scope_id: str | None = Field(
+        default=None,
+        description="ID of the scoped object; null for `global`.",
+    )
 
 
 class WhoAmIResponse(BaseModel):
-    user_id: str
-    email: str
-    display_name: str
-    is_breakglass: bool
+    user_id: str = Field(
+        description="ID of the authenticated user.",
+    )
+    email: str = Field(
+        description="The user's e-mail address.",
+    )
+    display_name: str = Field(
+        description="The user's display name.",
+    )
+    is_breakglass: bool = Field(
+        description="Whether this is the break-glass account from the appliance's `.env`.",
+    )
     api_token_id: str | None = Field(
         default=None,
         description=(
@@ -88,4 +134,6 @@ class WhoAmIResponse(BaseModel):
             "the token's id. `assignments` then lists only the roles the token grants (and the user still holds)."
         ),
     )
-    assignments: list[RoleAssignmentOut]
+    assignments: list[RoleAssignmentOut] = Field(
+        description="Every role the caller holds, with its scope.",
+    )

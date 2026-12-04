@@ -117,6 +117,11 @@ def approve_restore_plan(
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> RestorePlanOut:
+    """Four-eyes approval of a restore plan on a cluster with `require_restore_approval`; afterwards it can be
+    executed. The approver must not be the plan's creator (403 `self_approval_forbidden`); 409
+    `approval_not_pending` if the plan is not awaiting approval. Needs `restore_operator` for the plan's customer,
+    or `platform_admin`. Audited as `restore_plan_approved`.
+    """
     plan = _get_plan_with_restore_access(db, plan_id, user)
     _require_not_self_approval(plan, user)
     if plan.approval_status != RestorePlanApprovalStatus.PENDING.value:
@@ -149,6 +154,10 @@ def reject_restore_plan(
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> RestorePlanOut:
+    """Rejects a restore plan that awaits four-eyes approval, with a reason; it can then no longer be executed. Same
+    rules as approve: not your own plan (403 `self_approval_forbidden`), 409 `approval_not_pending`. Needs
+    `restore_operator` for the plan's customer, or `platform_admin`. Audited as `restore_plan_rejected`.
+    """
     plan = _get_plan_with_restore_access(db, plan_id, user)
     _require_not_self_approval(plan, user)
     if plan.approval_status != RestorePlanApprovalStatus.PENDING.value:
