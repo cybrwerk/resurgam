@@ -21,6 +21,7 @@ from resurgam_api.inventory.usage import (
 from resurgam_api.models.datastore import Datastore
 from resurgam_api.models.encryption_key import EncryptionKey
 from resurgam_api.models.inventory import BackupGroup, BackupSnapshot, ProtectionPolicy, ProtectionStatus
+from resurgam_api.models.pbs import PbsInstance
 from resurgam_api.models.pve import PveCluster
 from resurgam_api.models.restore import RestorePlan, RestorePlanExecutionStatus, RestorePlanMethod
 from resurgam_api.models.tenancy import Customer
@@ -80,6 +81,13 @@ class AlarmType(str, Enum):
     CHANGE_ANOMALY_CRITICAL = "change_anomaly_critical"
     CHANGE_ANOMALY_WARNING = "change_anomaly_warning"
     YARA_HITS = "yara_hits"
+    # PVE 9.3 token policy: RESURGAM's API token for a PVE cluster or PBS
+    # instance expires in <= 30 / <= 7 days, or has expired. Platform admins only.
+    API_TOKEN_EXPIRING_WARNING = "api_token_expiring_warning"
+    API_TOKEN_EXPIRING_CRITICAL = "api_token_expiring_critical"
+    API_TOKEN_EXPIRED = "api_token_expired"
+    # ADR 0037 §5: auto-extend is on for a PVE cluster but its last check failed.
+    API_TOKEN_AUTO_EXTEND_FAILED = "api_token_auto_extend_failed"
 
 
 class AlarmSeverity(str, Enum):
@@ -556,6 +564,77 @@ def _yara_alarms(db: Session, visible: set[uuid.UUID] | None) -> list[AlarmOut]:
     return alarms
 
 
+API_TOKEN_WARNING_DAYS = 30
+API_TOKEN_CRITICAL_DAYS = 7
+
+
+def _api_token_alarms(db: Session, visible: set[uuid.UUID] | None, now: datetime) -> list[AlarmOut]:
+    """One alarm per PVE cluster / PBS instance whose API token expires within
+    30 days or has expired (platform admins only: connections have no customer).
+    Disabled connections are skipped."""
+    if visible is not None:
+        return []
+    alarms: list[AlarmOut] = []
+    entries = [("PVE cluster", "pve_cluster", c) for c in db.query(PveCluster).filter(PveCluster.disabled.is_(False))]
+    entries += [
+        ("PBS instance", "pbs_instance", i) for i in db.query(PbsInstance).filter(PbsInstance.disabled.is_(False))
+    ]
+    for label, entity_type, entity in entries:
+        expires_at = entity.api_token_expires_at
+        if expires_at is None:
+            continue
+        left = expires_at - now
+        when = f"{expires_at:%Y-%m-%d %H:%M} UTC"
+        if left <= timedelta(0):
+            alarm_type, severity = AlarmType.API_TOKEN_EXPIRED, AlarmSeverity.CRITICAL
+            message = (
+                f"The API token of {label} '{entity.display_name}' expired on {when}; RESURGAM can no longer reach it. "
+                "Renew the token: edit the entry and let RESURGAM create a new one."
+            )
+        elif left <= timedelta(days=API_TOKEN_WARNING_DAYS):
+            critical = left <= timedelta(days=API_TOKEN_CRITICAL_DAYS)
+            alarm_type = AlarmType.API_TOKEN_EXPIRING_CRITICAL if critical else AlarmType.API_TOKEN_EXPIRING_WARNING
+            severity = AlarmSeverity.CRITICAL if critical else AlarmSeverity.WARNING
+            days = left.days
+            in_text = "less than a day" if days == 0 else _plural(days, "day")
+            message = (
+                f"The API token of {label} '{entity.display_name}' expires in {in_text} ({when}). Renew it before "
+                "then: edit the entry and let RESURGAM create a new token."
+            )
+        else:
+            continue
+        alarms.append(
+            AlarmOut(
+                type=alarm_type.value,
+                severity=severity.value,
+                customer_id=None,
+                message=message,
+                entity_type=entity_type,
+                entity_id=entity.id,
+            )
+        )
+    for cluster in db.query(PveCluster).filter(
+        PveCluster.disabled.is_(False),
+        PveCluster.api_token_auto_extend.is_(True),
+        PveCluster.api_token_auto_extend_error.isnot(None),
+    ):
+        alarms.append(
+            AlarmOut(
+                type=AlarmType.API_TOKEN_AUTO_EXTEND_FAILED.value,
+                severity=AlarmSeverity.WARNING.value,
+                customer_id=None,
+                message=(
+                    f"RESURGAM could not extend the API token of PVE cluster '{cluster.display_name}': "
+                    f"{cluster.api_token_auto_extend_error} The expiry alarms still apply; renew the token by hand "
+                    "if needed."
+                ),
+                entity_type="pve_cluster",
+                entity_id=cluster.id,
+            )
+        )
+    return alarms
+
+
 def _attach_customer_names(db: Session, alarms: list[AlarmOut]) -> None:
     """Every alarm carries a bare `customer_id` from the two collectors
     above; this resolves each to a display name + the three-letter
@@ -593,6 +672,7 @@ def compute_alarms(db: Session, visible: set[uuid.UUID] | None) -> list[AlarmOut
         + _backup_gap_alarms(db, visible, now)
         + _change_anomaly_alarms(db, visible, now)
         + _yara_alarms(db, visible)
+        + _api_token_alarms(db, visible, now)
     )
     _attach_customer_names(db, alarms)
     return alarms

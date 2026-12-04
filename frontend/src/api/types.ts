@@ -13,6 +13,8 @@ export interface TokenLoginCredentials {
   username: string;
   password: string;
   token_name?: string;
+  /** Days the new token stays valid; empty = what the PVE 9.3 token policy allows (else never). */
+  token_lifetime_days?: number | null;
 }
 
 /** Token input shared by PBS-instance and PVE-cluster create/update requests. */
@@ -21,6 +23,10 @@ export interface TokenInputFields {
   token_id?: string;
   token_secret?: string;
   credentials?: TokenLoginCredentials;
+  /** When a hand-made token expires (ISO); null = never. Ignored with `credentials`. */
+  token_expires_at?: string | null;
+  /** Update with `credentials` only: delete the replaced token on the server (renewal). */
+  delete_replaced_token?: boolean;
   /** @deprecated combined user@realm!tokenname:secret (PBS) / =secret (PVE) */
   api_token?: string;
 }
@@ -74,6 +80,8 @@ export interface PbsInstanceOut {
   token_id?: string | null;
   /** False when no API token secret is stored (e.g. imported from a configuration backup). */
   token_secret_set?: boolean;
+  /** When the stored API token expires (ISO); null = never or unknown. */
+  api_token_expires_at?: string | null;
   version: string | null;
   last_health_check_at: string | null;
   last_health_status: ConnectionHealthStatus;
@@ -198,6 +206,13 @@ export interface PveClusterOut {
   token_id?: string | null;
   /** False when no API token secret is stored (e.g. imported from a configuration backup). */
   token_secret_set?: boolean;
+  /** When the stored API token expires (ISO); null = never or unknown. */
+  api_token_expires_at?: string | null;
+  /** RESURGAM extends this token itself (ADR 0037 §5). */
+  api_token_auto_extend?: boolean;
+  api_token_auto_extend_checked_at?: string | null;
+  /** Why the last auto-extend check failed; null when it worked. */
+  api_token_auto_extend_error?: string | null;
   version: string | null;
   last_health_check_at: string | null;
   last_health_status: ConnectionHealthStatus;
@@ -2132,6 +2147,8 @@ export interface CredentialOut {
   created_at: string;
   /** When this token's value was last set -- equal to created_at until the first rotation. */
   last_rotated_at: string;
+  /** When the token expires (ISO); null = never or unknown. */
+  expires_at?: string | null;
 }
 
 // --- Integrations (Administration, manifest §6.3) ---
@@ -2887,4 +2904,17 @@ export interface YaraRulesOut {
   engine_version: string;
   active: YaraRulesetOut | null;
   history: YaraRulesetOut[];
+}
+
+/** ADR 0037 §5: whether RESURGAM can extend its own PVE token. */
+export interface TokenAutoExtendCheckOut {
+  ready: boolean;
+  message: string;
+  token_id: string | null;
+  can_read_own_token: boolean;
+  expires_at: string | null;
+  privilege_separated: boolean | null;
+  extension_allowed: boolean;
+  max_lifetime_seconds: number | null;
+  setup_commands: string[];
 }

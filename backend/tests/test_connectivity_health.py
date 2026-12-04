@@ -118,6 +118,20 @@ def test_http_401_is_auth_failed(monkeypatch):
     assert not result.reachable
 
 
+def test_http_401_after_the_stored_expiry_says_token_expired(monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    FakeProxmox(routes={VERSION: FakeResponse(None, 401, "authentication failure")}).install(monkeypatch)
+    expired = datetime.now(UTC) - timedelta(days=1)
+    result = check_pve_health("pve.example", 8006, CA, "root@pam!t=s", token_expires_at=expired)
+    assert result.status == ConnectionHealthStatus.AUTH_FAILED
+    assert result.message.startswith("token_expired: the API token expired on ")
+    # Not expired yet: the ordinary 401 text.
+    future = datetime.now(UTC) + timedelta(days=1)
+    result = check_pbs_health("pbs.example", 8007, CA, "u@pbs!t:s", token_expires_at=future)
+    assert "token ID or secret rejected" in result.message
+
+
 def test_http_403_on_version_is_missing_privileges(monkeypatch):
     FakeProxmox(routes={VERSION: FakeResponse(None, 403, "forbidden")}).install(monkeypatch)
     assert check_pbs_health("pbs.example", 8007, CA, "t").status == ConnectionHealthStatus.MISSING_PRIVILEGES

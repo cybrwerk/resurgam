@@ -162,6 +162,7 @@ import type {
   TaskRunOut,
   RequiredPrivilegesOut,
   TestConnectionResponse,
+  TokenAutoExtendCheckOut,
   TlsProbeResponse,
   TotpEnrollResponse,
   UpdateMailSettingsRequest,
@@ -477,6 +478,11 @@ export const pveClustersApi = {
     apiRequest<PveClusterOut>("/pve-clusters", { method: "POST", body }),
   update: (id: string, body: PveClusterUpdateRequest) =>
     apiRequest<PveClusterOut>(`/pve-clusters/${id}`, { method: "PATCH", body }),
+  /** ADR 0037 §5: can RESURGAM extend its own token? Changes nothing on PVE. */
+  checkTokenAutoExtend: (id: string) =>
+    apiRequest<TokenAutoExtendCheckOut>(`/pve-clusters/${id}/token-auto-extend/check`, { method: "POST" }),
+  setTokenAutoExtend: (id: string, enabled: boolean) =>
+    apiRequest<PveClusterOut>(`/pve-clusters/${id}/token-auto-extend`, { method: "PUT", body: { enabled } }),
   probeTls: (host: string, port: number) =>
     apiRequest<TlsProbeResponse>("/pve-clusters/probe-tls", { method: "POST", body: { host, port } }),
   testConnection: (id: string) =>
@@ -1018,10 +1024,10 @@ export const complianceAttestationsApi = {
 
 export const credentialsApi = {
   list: () => apiRequest<CredentialOut[]>("/credentials"),
-  rotate: (secretReferenceId: string, newValue: string) =>
+  rotate: (secretReferenceId: string, newValue: string, expiresAt: string | null = null) =>
     apiRequest<CredentialOut>(`/credentials/${secretReferenceId}/rotate`, {
       method: "POST",
-      body: { new_value: newValue },
+      body: { new_value: newValue, expires_at: expiresAt },
     }),
 };
 

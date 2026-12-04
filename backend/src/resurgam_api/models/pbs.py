@@ -52,6 +52,11 @@ class PbsInstance(Base, UUIDPrimaryKeyMixin, CreatedAtMixin):
         UUID(as_uuid=True), ForeignKey("secret_references.id", ondelete="RESTRICT"), nullable=False
     )
 
+    # When the API token expires (PVE 9.3 token policy; PBS tokens can expire too). Set when RESURGAM
+    # creates the token or entered for a hand-made token; null = never or unknown. A privilege-separated
+    # token cannot read its own expiry from the server.
+    api_token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     version: Mapped[str | None] = mapped_column(String(100), nullable=True)
     capabilities: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 

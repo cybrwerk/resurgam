@@ -10,8 +10,9 @@ zabbix_export:
       description: |
         Monitors a RESURGAM appliance over its REST API: whether the API is up, how full each PBS
         datastore is, the state and age of the newest backup, verify, prune, garbage collection
-        and sync task per PBS instance, and 3-2-1 gaps (PVE guests in no backup job, missing or
-        lagging offsite copies). No agent or script on the appliance.
+        and sync task per PBS instance, 3-2-1 gaps (PVE guests in no backup job, missing or
+        lagging offsite copies), and when RESURGAM's PVE/PBS API tokens expire. No agent or script on
+        the appliance.
 
         Setup (RESURGAM: Administration -> Zabbix monitoring walks through it):
 
@@ -28,7 +29,7 @@ zabbix_export:
         {$RESURGAM.GAPS.UNPROTECTED.MAX}. The offsite lag thresholds are set in RESURGAM (3-2-1 Gaps page).
       vendor:
         name: RESURGAM
-        version: 0.3-6
+        version: 0.3-7
       groups:
         - name: Templates/Applications
       items:
@@ -367,6 +368,103 @@ zabbix_export:
           tags:
             - tag: component
               value: security
+        - uuid: 29e1fdd6e24e435c89c0875e4c82eab2
+          name: 'Get API token expiry'
+          type: HTTP_AGENT
+          key: resurgam.api_tokens
+          delay: 1h
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'GET /api/v1/zabbix/api-tokens: how many of RESURGAM''s API tokens for PVE clusters and PBS instances have expired or expire soon. The token items take their values from here.'
+          url: '{$RESURGAM.URL}/api/v1/zabbix/api-tokens'
+          headers:
+            - name: Authorization
+              value: 'Bearer {$RESURGAM.TOKEN}'
+          tags:
+            - tag: component
+              value: raw
+        - uuid: cd340519ae534beca4532e8fe0a90f92
+          name: 'API tokens: Expired'
+          type: DEPENDENT
+          key: resurgam.api_tokens.expired
+          delay: '0'
+          value_type: UNSIGNED
+          description: 'PVE clusters and PBS instances whose API token (used by RESURGAM) has expired. RESURGAM cannot reach them any more.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.expired
+          master_item:
+            key: resurgam.api_tokens
+          tags:
+            - tag: component
+              value: connections
+          triggers:
+            - uuid: f510d0931c1749759fcfb4b933068332
+              expression: 'last(/RESURGAM by HTTP/resurgam.api_tokens.expired)>0'
+              name: 'RESURGAM: API token expired'
+              event_name: 'RESURGAM: {ITEM.LASTVALUE1} API tokens for PVE/PBS have expired'
+              priority: HIGH
+              description: 'RESURGAM''s API token for a PVE cluster or PBS instance has expired (PVE 9.3 token policy, or an expiry date set on the token). Edit the entry in RESURGAM and let it create a new token.'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: c6586cb4c2774da4b9f302b79b8269c3
+          name: 'API tokens: Expiring within 7 days'
+          type: DEPENDENT
+          key: resurgam.api_tokens.expiring_7d
+          delay: '0'
+          value_type: UNSIGNED
+          description: 'PVE clusters and PBS instances whose API token expires within 7 days.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.expiring_7d
+          master_item:
+            key: resurgam.api_tokens
+          tags:
+            - tag: component
+              value: connections
+          triggers:
+            - uuid: ae23ae3ea2784661a7dd6b6b058d4fad
+              expression: 'last(/RESURGAM by HTTP/resurgam.api_tokens.expiring_7d)>0'
+              name: 'RESURGAM: API token expires within 7 days'
+              event_name: 'RESURGAM: {ITEM.LASTVALUE1} API tokens for PVE/PBS expire within 7 days'
+              priority: AVERAGE
+              description: 'Renew the token before it expires: edit the PVE cluster or PBS instance in RESURGAM and let it create a new token.'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: ca53326bbf524250a29200328993227d
+          name: 'API tokens: Expiring within 30 days'
+          type: DEPENDENT
+          key: resurgam.api_tokens.expiring_30d
+          delay: '0'
+          value_type: UNSIGNED
+          description: 'PVE clusters and PBS instances whose API token expires within 30 days (includes those within 7 days).'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.expiring_30d
+          master_item:
+            key: resurgam.api_tokens
+          tags:
+            - tag: component
+              value: connections
+          triggers:
+            - uuid: cb3ee42b60e24f78830d0a1578d882f3
+              expression: 'last(/RESURGAM by HTTP/resurgam.api_tokens.expiring_30d)>0'
+              name: 'RESURGAM: API token expires within 30 days'
+              event_name: 'RESURGAM: {ITEM.LASTVALUE1} API tokens for PVE/PBS expire within 30 days'
+              priority: WARNING
+              description: 'Renew the token in time: edit the PVE cluster or PBS instance in RESURGAM and let it create a new token.'
+              dependencies:
+                - name: 'RESURGAM: API token expires within 7 days'
+                  expression: 'last(/RESURGAM by HTTP/resurgam.api_tokens.expiring_7d)>0'
+              tags:
+                - tag: scope
+                  value: availability
       discovery_rules:
         - uuid: 1fb1ff7ba0ea43b0a9c43ed253a60dcc
           name: 'Datastore discovery'
