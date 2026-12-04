@@ -18,6 +18,8 @@ import styles from "./LoginPage.module.css";
 const OIDC_ERROR_KEYS: Record<string, string> = {
   oidc_login_failed: "auth.ssoFailed",
   oidc_provisioning_failed: "auth.ssoProvisioningFailed",
+  oidc_not_configured: "auth.ssoNotConfigured",
+  oidc_unavailable: "auth.ssoUnavailable",
 };
 
 interface MfaChallenge {

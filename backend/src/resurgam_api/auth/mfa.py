@@ -1,8 +1,9 @@
 import secrets
 import string
 
-import bcrypt
 import pyotp
+
+from resurgam_api.auth.bcrypt_secrets import check_secret, hash_secret
 
 _RECOVERY_CODE_ALPHABET = string.ascii_uppercase + string.digits
 _RECOVERY_CODE_LENGTH = 10
@@ -34,8 +35,8 @@ def generate_recovery_codes(count: int = _RECOVERY_CODE_COUNT) -> list[str]:
 
 
 def hash_recovery_code(code: str) -> str:
-    return bcrypt.hashpw(code.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    return hash_secret(code)
 
 
 def verify_recovery_code(code: str, code_hash: str) -> bool:
-    return bcrypt.checkpw(code.encode("utf-8"), code_hash.encode("utf-8"))
+    return check_secret(code, code_hash)

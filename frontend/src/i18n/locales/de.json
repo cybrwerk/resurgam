@@ -127,6 +127,8 @@
     "breakglassDisabled": "Die lokale Anmeldung ist deaktiviert.",
     "ssoFailed": "Single Sign-On ist fehlgeschlagen. Bitte erneut versuchen.",
     "ssoProvisioningFailed": "Single Sign-On war erfolgreich, aber Ihr Konto konnte nicht eingerichtet werden.",
+    "ssoNotConfigured": "Single Sign-On ist auf diesem RESURGAM nicht eingerichtet. Melden Sie sich mit einem lokalen Konto an.",
+    "ssoUnavailable": "Der Single-Sign-On-Anbieter ist im Moment nicht erreichbar. Versuchen Sie es später erneut oder melden Sie sich mit einem lokalen Konto an.",
     "callbackProcessing": "Anmeldung wird abgeschlossen…",
     "callbackFailed": "Die Anmeldung konnte nicht abgeschlossen werden.",
     "email": "E-Mail",

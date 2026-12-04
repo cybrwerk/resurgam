@@ -9,8 +9,7 @@ import ipaddress
 import secrets
 from dataclasses import dataclass, field
 
-import bcrypt
-
+from resurgam_api.auth.bcrypt_secrets import check_secret, hash_secret
 from resurgam_api.models.restore_test import RestoreTestPlanMemberStatus, RestoreTestPlanStatus
 
 # The 3-tier probe hierarchy (ADR 0019, user guidance 2026-09-19): Level 1
@@ -63,11 +62,11 @@ def generate_appliance_run_token() -> str:
 
 
 def hash_appliance_run_token(token: str) -> str:
-    return bcrypt.hashpw(token.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    return hash_secret(token)
 
 
 def verify_appliance_run_token(token: str, token_hash: str) -> bool:
-    return bcrypt.checkpw(token.encode("utf-8"), token_hash.encode("utf-8"))
+    return check_secret(token, token_hash)
 
 
 def zone_requires_single_node(zone_type: str | None) -> bool:
