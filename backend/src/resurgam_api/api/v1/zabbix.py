@@ -34,6 +34,7 @@ from resurgam_api.models.pbs import PbsInstance
 from resurgam_api.models.usage import UsageMeasurement
 from resurgam_api.schemas.yara import ZabbixYaraOut
 from resurgam_api.schemas.zabbix import (
+    ZabbixApiTokensOut,
     ZabbixBackupGapsOut,
     ZabbixChangeAnomaliesOut,
     ZabbixDatastoreDiscoveryEntry,
@@ -301,6 +302,30 @@ def zabbix_change_anomalies(
     return ZabbixChangeAnomaliesOut(
         suspicious_workloads=len(open_),
         critical_workloads=sum(1 for a in open_ if a.severity == "critical"),
+    )
+
+
+@router.get("/api-tokens", response_model=ZabbixApiTokensOut, summary="API token expiry for Zabbix")
+def zabbix_api_tokens(db: Session = Depends(get_db), _user=Depends(_require_platform_admin)) -> ZabbixApiTokensOut:
+    """Expiry of RESURGAM's API tokens for the template's "API tokens" items, from
+    the same stored dates as the `api_token_*` alarms (PVE 9.3 token policy)."""
+    from resurgam_api.models.pbs import PbsInstance
+    from resurgam_api.models.pve import PveCluster
+
+    now = datetime.now(UTC)
+    dates = [
+        row[0]
+        for model in (PveCluster, PbsInstance)
+        for row in db.query(model.api_token_expires_at).filter(
+            model.disabled.is_(False), model.api_token_expires_at.isnot(None)
+        )
+    ]
+    left = [(d - now).total_seconds() / 86400 for d in dates]
+    return ZabbixApiTokensOut(
+        expired=sum(1 for d in left if d <= 0),
+        expiring_7d=sum(1 for d in left if 0 < d <= 7),
+        expiring_30d=sum(1 for d in left if 0 < d <= 30),
+        earliest_expiry_days=round(min(left), 2) if left else -1000,
     )
 
 

@@ -11,9 +11,11 @@ import {
   ConnectionTestResult,
   HealthCell,
   RequiredPermissionsPanel,
+  TokenExpiryBadge,
   TokenFields,
   emptyTokenState,
   parsePort,
+  renewTokenState,
   tokenChanged,
   tokenPayload,
   type TokenFormState,
@@ -515,9 +517,13 @@ function PbsInstanceDetailModal({ instance, onClose }: { instance: PbsInstanceOu
           )}
           <dt>{t("connection.tokenId")}</dt>
           <dd>{instance.token_id ? <code>{instance.token_id}</code> : "—"}</dd>
+          <dt>{t("connection.tokenExpiry")}</dt>
+          <dd>
+            <TokenExpiryBadge expiresAt={instance.api_token_expires_at} always />
+          </dd>
           <dt>{t("pbsInstances.healthStatus")}</dt>
           <dd>
-            <HealthCell status={instance.last_health_status} checkedAt={instance.last_health_check_at} secretSet={instance.token_secret_set !== false} />
+            <HealthCell status={instance.last_health_status} checkedAt={instance.last_health_check_at} secretSet={instance.token_secret_set !== false} tokenExpiresAt={instance.api_token_expires_at} />
           </dd>
           <dt>{t("pbsInstances.version")}</dt>
           <dd>{instance.version ?? "—"}</dd>
@@ -549,7 +555,24 @@ function PbsInstanceDetailModal({ instance, onClose }: { instance: PbsInstanceOu
           <button type="button" className="button" onClick={() => testMutation.mutate()} disabled={testMutation.isPending}>
             {t("pbsInstances.testConnection")}
           </button>
-          <button type="button" className="button buttonPrimary" onClick={() => setEditing(true)}>
+          <button
+            type="button"
+            className="button"
+            onClick={() => {
+              setToken(renewTokenState());
+              setEditing(true);
+            }}
+          >
+            {t("connection.renewToken")}
+          </button>
+          <button
+            type="button"
+            className="button buttonPrimary"
+            onClick={() => {
+              setToken(emptyTokenState(instance.api_token_expires_at));
+              setEditing(true);
+            }}
+          >
             {t("common.edit")}
           </button>
         </div>
@@ -737,7 +760,7 @@ export function PbsInstancesPage() {
     {
       key: "health",
       header: t("pbsInstances.healthStatus"),
-      render: (row) => <HealthCell status={row.last_health_status} checkedAt={row.last_health_check_at} secretSet={row.token_secret_set !== false} />,
+      render: (row) => <HealthCell status={row.last_health_status} checkedAt={row.last_health_check_at} secretSet={row.token_secret_set !== false} tokenExpiresAt={row.api_token_expires_at} />,
     },
     { key: "version", header: t("pbsInstances.version"), render: (row) => row.version ?? "—" },
     {

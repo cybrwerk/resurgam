@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { ApiError } from "../api/client";
 import { credentialsApi } from "../api/resources";
 import type { CredentialOut } from "../api/types";
+import { TokenExpiryBadge, dateInputToIso } from "../components/ConnectionOnboarding";
 import { DataTable, type DataTableColumn } from "../components/DataTable";
 import { InlineAlert } from "../components/InlineAlert";
 import { Modal } from "../components/Modal";
@@ -16,10 +17,11 @@ function RotateCredentialModal({ credential, onClose }: { credential: Credential
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [newValue, setNewValue] = useState("");
+  const [expiresOn, setExpiresOn] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const rotateMutation = useMutation({
-    mutationFn: () => credentialsApi.rotate(credential.secret_reference_id, newValue),
+    mutationFn: () => credentialsApi.rotate(credential.secret_reference_id, newValue, dateInputToIso(expiresOn)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["credentials"] });
       onClose();
@@ -47,6 +49,22 @@ function RotateCredentialModal({ credential, onClose }: { credential: Credential
           value={newValue}
           onChange={(e) => setNewValue(e.target.value)}
         />
+      </div>
+      <div className="field">
+        <label className="label" htmlFor="credential-expires">
+          {t("connection.tokenExpiresOn")}
+        </label>
+        <input
+          id="credential-expires"
+          type="date"
+          className="input"
+          value={expiresOn}
+          onChange={(e) => setExpiresOn(e.target.value)}
+          aria-describedby="credential-expires-hint"
+        />
+        <p id="credential-expires-hint" className="mutedText">
+          {t("credentials.expiresHint")}
+        </p>
       </div>
       <div className="formActions">
         <button type="button" className="button" onClick={onClose} disabled={rotateMutation.isPending}>
@@ -92,6 +110,12 @@ export function CredentialsPage() {
       header: t("credentials.lastRotatedAt"),
       render: (r) => new Date(r.last_rotated_at).toLocaleString(),
       sortValue: (r) => r.last_rotated_at,
+    },
+    {
+      key: "expiresAt",
+      header: t("connection.tokenExpiry"),
+      render: (r) => <TokenExpiryBadge expiresAt={r.expires_at} always />,
+      sortValue: (r) => r.expires_at ?? "9999",
     },
     {
       key: "actions",

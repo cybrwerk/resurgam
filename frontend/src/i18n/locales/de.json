@@ -980,7 +980,8 @@
     "rotateTitle": "Zugangsdaten rotieren — {{owner}}",
     "rotateHint": "Geben Sie das neue API-Token für {{owner}} ein. Der alte Wert funktioniert nach dem Speichern sofort nicht mehr.",
     "newValue": "Neuer Wert",
-    "lastRotatedAt": "Zuletzt rotiert"
+    "lastRotatedAt": "Zuletzt rotiert",
+    "expiresHint": "Das Ablaufdatum des neuen Tokens, falls es eines hat. Jede Rotation ersetzt das gespeicherte Datum; leer = läuft nie ab oder unbekannt."
   },
   "integrations": {
     "title": "Integrationen",
@@ -1486,14 +1487,18 @@
       "tokenIdDetails": "Die Token-ID besteht aus Benutzer, Realm und Token-Name, verbunden mit '!'. In der PBS-Weboberfläche: Configuration > Access Control > API Token. Dort steht sie als ID des Tokens, z. B. resurgam@pbs!resurgam.",
       "tokenSecretDetails": "PBS zeigt das Secret nur einmal an, im Dialog direkt nach 'Add' unter Configuration > Access Control > API Token. Falls es nicht mehr vorliegt, ein neues Token erstellen (oder 'Regenerate'). Hier nur das Secret einfügen, nicht das ganze Token.",
       "credentialsIntro": "RESURGAM meldet sich einmalig am PBS an, erstellt für diesen Benutzer ein eigenes API-Token und vergibt ihm die Rollen Audit, DatastoreAdmin und RemoteAdmin auf /. Gespeichert wird nur das Token.",
-      "permissionsIntro": "Das PBS-Token von RESURGAM braucht diese Berechtigungen. Auf / mit Vererbung vergeben, gelten sie für alle Datastores und Remotes. Ein API-Token hat höchstens die Rechte seines Benutzers, deshalb braucht auch der Benutzer sie."
+      "permissionsIntro": "Das PBS-Token von RESURGAM braucht diese Berechtigungen. Auf / mit Vererbung vergeben, gelten sie für alle Datastores und Remotes. Ein API-Token hat höchstens die Rechte seines Benutzers, deshalb braucht auch der Benutzer sie.",
+      "tokenExpiresHint": "Das Ablaufdatum, das für dieses Token in der PBS-Oberfläche gesetzt ist. RESURGAM warnt 30 und 7 Tage vorher. Leer = läuft nie ab.",
+      "tokenLifetimeHint": "Leer: das Token läuft nie ab. Mit einem Wert warnt RESURGAM 30 und 7 Tage vor dem Ablauf."
     },
     "pve": {
       "tokenIdExample": "resurgam@pve!resurgam",
       "tokenIdDetails": "Die Token-ID besteht aus Benutzer, Realm und Token-Name, verbunden mit '!'. In der PVE-Weboberfläche: Datacenter > Permissions > API Tokens. Dort steht sie als 'Token ID', z. B. resurgam@pve!resurgam.",
       "tokenSecretDetails": "PVE zeigt das Secret nur einmal an, im Dialog direkt nach 'Add' unter Datacenter > Permissions > API Tokens. Falls es nicht mehr vorliegt, ein neues Token erstellen. Hier nur das Secret einfügen, nicht das ganze Token.",
       "credentialsIntro": "RESURGAM meldet sich einmalig am PVE an, erstellt für diesen Benutzer ein eigenes API-Token mit getrennten Rechten, legt die Rolle RESURGAM mit genau den benötigten Berechtigungen an (oder aktualisiert sie) und vergibt sie dem Token auf /. Gespeichert wird nur das Token.",
-      "permissionsIntro": "Das PVE-Token von RESURGAM braucht diese Berechtigungen. Auf / mit Vererbung vergeben, gelten sie für alle Nodes, VMs, Storages, SDN und Pools. Mit getrennten Rechten hat ein Token höchstens die Rechte seines Benutzers, deshalb braucht auch der Benutzer sie (ausser bei root@pam)."
+      "permissionsIntro": "Das PVE-Token von RESURGAM braucht diese Berechtigungen. Auf / mit Vererbung vergeben, gelten sie für alle Nodes, VMs, Storages, SDN und Pools. Mit getrennten Rechten hat ein Token höchstens die Rechte seines Benutzers, deshalb braucht auch der Benutzer sie (ausser bei root@pam).",
+      "tokenExpiresHint": "Das Ablaufdatum, das für dieses Token in der PVE-Oberfläche gesetzt ist. RESURGAM warnt 30 und 7 Tage vorher. Leer = läuft nie ab.",
+      "tokenLifetimeHint": "Leer: so lange, wie die Token-Richtlinie des PVE-9.3-Rechenzentrums erlaubt (ihre maximale Gültigkeit, oder 365 Tage, wenn sie nur ein Ablaufdatum verlangt), ohne Richtlinie kein Ablauf. RESURGAM warnt 30 und 7 Tage bevor das Token abläuft."
     },
     "privilegeReasons": {
       "pbs": {
@@ -1529,7 +1534,18 @@
       }
     },
     "secretMissing": "Secret fehlt",
-    "secretMissingHint": "Aus einer Konfigurationssicherung importiert: Token-ID ist bekannt, das Token-Secret muss unter «Bearbeiten» noch eingetragen werden."
+    "secretMissingHint": "Aus einer Konfigurationssicherung importiert: Token-ID ist bekannt, das Token-Secret muss unter «Bearbeiten» noch eingetragen werden.",
+    "tokenExpiry": "Token läuft ab",
+    "tokenExpiresOn": "Token läuft ab am",
+    "tokenNeverExpires": "Nie (oder unbekannt)",
+    "tokenValidUntil": "Gültig bis {{date}}",
+    "tokenExpired": "Token abgelaufen {{date}}",
+    "tokenExpiresIn_one": "Token läuft in {{count}} Tag ab ({{date}})",
+    "tokenExpiresIn_other": "Token läuft in {{count}} Tagen ab ({{date}})",
+    "tokenLifetime": "Gültigkeit des Tokens (Tage)",
+    "tokenLifetimePlaceholder": "Wie die Token-Richtlinie erlaubt",
+    "deleteReplacedToken": "Das ersetzte Token {{token}} auf dem Server löschen, sobald das neue funktioniert (nur wenn es demselben Benutzer gehört; aus lassen, wenn es anderswo verwendet wird)",
+    "renewToken": "Token erneuern"
   },
   "labSetup": {
     "title": "Lab Compute einrichten: {{name}}",
@@ -2838,5 +2854,18 @@
     "remove": "Entfernen",
     "refreshForge": "Jetzt aktualisieren",
     "upload": ".yar-Datei hochladen"
+  },
+  "tokenAutoExtend": {
+    "title": "Token automatisch verlängern",
+    "on": "Ein",
+    "off": "Aus",
+    "intro": "RESURGAM schiebt das Ablaufdatum seines eigenen API-Tokens hinaus, bevor es abläuft (alle 12 Stunden geprüft, verlängert sobald nur noch ein Drittel der Gültigkeit übrig ist, nie über die PVE-Token-Richtlinie hinaus). Dafür braucht es ein zusätzliches Recht: User.Modify auf einer PVE-Gruppe, in der nur der Dienstbenutzer von RESURGAM ist. Verbietet die Richtlinie das Verlängern, geht es nicht; dann bleiben die Ablauf-Alarme und \"Token erneuern\".",
+    "lastCheck": "Zuletzt geprüft {{time}}",
+    "maxLifetime": "Jede Verlängerung setzt das Ablaufdatum etwa {{days}} Tage voraus (das Maximum der Richtlinie).",
+    "setupCommands": "Einrichtung (als root auf einem PVE-Knoten)",
+    "setupHint": "Nur für einen eigenen Dienstbenutzer wie resurgam@pve, nie root@pam: User.Modify auf der Gruppe erlaubt dem Token, jeden Benutzer darin zu ändern.",
+    "check": "Prüfen",
+    "turnOn": "Einschalten",
+    "turnOff": "Ausschalten"
   }
 }

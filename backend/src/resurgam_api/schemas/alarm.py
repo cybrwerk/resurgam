@@ -30,7 +30,12 @@ class AlarmOut(BaseModel):
             "and its data no longer compresses / one of the two -- possible ransomware; one per workload, see "
             "GET /change-anomalies). "
             "`yara_hits` (the malware scan of a workload's newest scanned backup found YARA hits not accepted as false "
-            "positives; one per workload, see GET /yara/workloads)."
+            "positives; one per workload, see GET /yara/workloads). "
+            "`api_token_expiring_warning` / `api_token_expiring_critical` / `api_token_expired` (RESURGAM's API token "
+            "for a PVE cluster or PBS instance expires in <= 30 / <= 7 days, or has expired -- renew it by editing the "
+            "entry; platform admins only), "
+            "`api_token_auto_extend_failed` (auto-extend is on for a PVE cluster but RESURGAM could not extend its "
+            "token, e.g. the token policy forbids it; platform admins only)."
         )
     )
     severity: str = Field(description="`critical` or `warning`.")
@@ -39,6 +44,6 @@ class AlarmOut(BaseModel):
     customer_match_code: str | None = Field(default=None, description="Three-letter short code of `customer_id`.")
     message: str = Field(description="Human-readable description, ready to show.")
     entity_type: str = Field(
-        description="`backup_group`, `datastore`, `restore_plan`, `encryption_key` or `pve_cluster`."
+        description="`backup_group`, `datastore`, `restore_plan`, `encryption_key`, `pve_cluster` or `pbs_instance`."
     )
     entity_id: UUID = Field(description="ID of the affected entity (of `entity_type`).")

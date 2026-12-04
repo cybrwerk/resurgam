@@ -26,6 +26,7 @@ Short how-tos for the running appliance. UI labels are quoted as the English UI 
 - [Users and security: MFA](#users-and-security-mfa)
 - [MFA lockout recovery](#mfa-lockout-recovery)
 - [API tokens](#api-tokens)
+- [API token expiry (PVE 9.3 token policy)](#api-token-expiry-pve-93-token-policy)
 - [White-label branding](#white-label-branding)
 - [Updates and the update source](#updates-and-the-update-source)
 - [Configuration export: what is (not) in it](#configuration-export-what-is-not-in-it)
@@ -286,6 +287,37 @@ audit log; actions show as "<user> via API token <name> (rsg_…)".
 
 API tokens are not part of the configuration export: create new ones on the target instance.
 
+### API token expiry (PVE 9.3 token policy)
+
+RESURGAM reaches every PVE cluster and PBS instance with an API token. Since PVE 9.3 a datacenter can
+have a **token policy** (Datacenter → Options → "API token policy"): new tokens must have an expiry date,
+may live at most a maximum lifetime, may not be extended, and must use privilege separation. Existing
+tokens keep working until they are changed; only new or changed tokens are checked.
+
+- **"Let RESURGAM create its own token"** reads the policy first and creates a token PVE accepts: with
+  the maximum lifetime (minus up to an hour, as PVE compares with its own clock), or 365 days if the
+  policy only requires an expiry date. "Token lifetime (days)" sets a shorter lifetime; a longer one
+  than the policy allows is refused before anything is created. Without a policy (PBS, PVE before 9.3)
+  the token does not expire unless you enter a lifetime.
+- **A token you created by hand:** enter its expiry date in "Token expires on" (Add / Edit, or
+  Administration → Credentials when you rotate it). RESURGAM cannot read a token's expiry from the
+  server: a privilege-separated token is not allowed to read its own entry.
+- **Warnings:** 30 days before the date a warning alarm, 7 days before a critical one, and a critical
+  "API token expired" once it has passed -- on the Dashboard, by the alert mailer, and in Zabbix (template
+  revision 0.3-7). The PVE cluster and PBS instance lists show a badge, and the connection check says
+  "token_expired" instead of a plain "token rejected".
+- **Renew:** open the PVE cluster or PBS instance and click "Renew token". Log in once with an account
+  that may create tokens; RESURGAM creates a new token named `resurgam-<date>`, switches to it, and
+  deletes the old token if it belongs to the same user (untick "Delete the replaced token" if the old
+  one is used elsewhere). With "no extension" in the policy, a new token is the only way PVE allows.
+- **Auto-extend (optional, PVE):** in the PVE cluster's details, "Token auto-extend" → "Check" shows
+  whether RESURGAM can push its own token's expiry forward and the `pveum` commands to allow it: the
+  service user (e.g. `resurgam@pve`, never `root@pam`) in a group of its own and `User.Modify` on that
+  group for the user and the token. "Turn on" then checks every 12 hours and extends the token once a
+  third of its lifetime is left, never beyond the policy's maximum; each extension is in the audit log. A
+  policy with "no extension" stops it ("RESURGAM could not extend the API token" alarm); the expiry alarms
+  and "Renew token" stay as the fallback.
+
 ### Zabbix monitoring
 
 RESURGAM ships a Zabbix template, **RESURGAM by HTTP** (Zabbix 7.0 or newer). Zabbix polls the
@@ -303,6 +335,7 @@ appliance's address already filled in, and lists every value to enter in Zabbix.
 | 3-2-1 gaps | guests in no backup job, offsite copy gaps, critical offsite gaps, largest offsite lag (hours; -1 = no copy expected) | "PVE guests without a backup job" > `{$RESURGAM.GAPS.UNPROTECTED.MAX}` (warning), "Workloads without a current offsite copy" > 0 (warning), "Offsite copies missing or far behind" > 0 (high). Same counting as *3-2-1 gaps*; accepted gaps are not counted |
 | Change anomalies | workloads with unusual backup changes, of them critical (both signals) | "Workloads with unusual backup changes" > 0 (warning), "Possible ransomware: backups changed and no longer compress" > 0 (high). Accepted backups are not counted |
 | Malware scan | workloads whose newest scanned backup has open YARA hits, failed scans (24 h), queued scans | "Malware found in backups" > 0 (high), "Malware scans failed" > 0 (warning). Accepted hits are not counted |
+| API tokens (hourly) | PVE clusters and PBS instances whose API token has expired, expires within 7 days, within 30 days | "API token expired" > 0 (high), "API token expires within 7 days" > 0 (average), "API token expires within 30 days" > 0 (warning). Tokens without a known expiry date are not counted; see *API token expiry* |
 
 For an S3-backed datastore the used / available / total items are the local cache filesystem (see
 *S3-backed datastores*), so "filling up" means the cache disk; "full in" is always -1. Discovery passes

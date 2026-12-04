@@ -26,10 +26,53 @@ export interface TokenFormState {
   username: string;
   password: string;
   tokenName: string;
+  /** Token mode: the hand-made token's expiry date (YYYY-MM-DD), "" = never. */
+  expiresOn: string;
+  /** The expiry date field was changed (an edit only sends it then, or with a new token). */
+  expiresTouched: boolean;
+  /** Credentials mode: lifetime of the new token in days, "" = what the PVE token policy allows. */
+  lifetimeDays: string;
+  /** Credentials mode, editing: delete the replaced token on the server (renewal). */
+  deleteReplaced: boolean;
 }
 
-export function emptyTokenState(): TokenFormState {
-  return { mode: "token", tokenId: "", tokenSecret: "", username: "", password: "", tokenName: "resurgam" };
+/** YYYY-MM-DD in local time, for a date input. */
+export function isoToDateInput(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** End of that local day as ISO; a token set to expire "on" a date in the
+ * PVE/PBS GUI is valid through that day at most. */
+export function dateInputToIso(value: string): string | null {
+  if (!value) return null;
+  const date = new Date(`${value}T23:59:59`);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+/** Empty form; when editing, pass the stored expiry so the date field shows it. */
+export function emptyTokenState(storedExpiresAt?: string | null): TokenFormState {
+  return {
+    mode: "token",
+    tokenId: "",
+    tokenSecret: "",
+    username: "",
+    password: "",
+    tokenName: "resurgam",
+    expiresOn: isoToDateInput(storedExpiresAt),
+    expiresTouched: false,
+    lifetimeDays: "",
+    deleteReplaced: false,
+  };
+}
+
+/** "Renew token": RESURGAM creates a new token under a dated name and deletes the old one. */
+export function renewTokenState(now: Date = new Date()): TokenFormState {
+  const stamp = isoToDateInput(now.toISOString()).replace(/-/g, "");
+  return { ...emptyTokenState(), mode: "credentials", tokenName: `resurgam-${stamp}`, deleteReplaced: true };
 }
 
 /** Request fields for the chosen mode. When editing, blank token fields
@@ -37,22 +80,57 @@ export function emptyTokenState(): TokenFormState {
 export function tokenPayload(state: TokenFormState, editing: boolean): TokenInputFields {
   if (state.mode === "credentials") {
     if (editing && !state.username && !state.password) return {};
+    const days = Number.parseInt(state.lifetimeDays, 10);
     return {
       credentials: {
         username: state.username.trim(),
         password: state.password,
         token_name: state.tokenName.trim() || "resurgam",
+        token_lifetime_days: Number.isFinite(days) && days > 0 ? days : null,
       },
+      ...(editing ? { delete_replaced_token: state.deleteReplaced } : {}),
     };
   }
   const payload: TokenInputFields = {};
   if (state.tokenId.trim()) payload.token_id = state.tokenId.trim();
   if (state.tokenSecret.trim()) payload.token_secret = state.tokenSecret.trim();
+  const newToken = Boolean(payload.token_id || payload.token_secret);
+  if (editing ? state.expiresTouched || newToken : state.expiresOn) {
+    payload.token_expires_at = dateInputToIso(state.expiresOn);
+  }
   return payload;
 }
 
+/** Whether the token itself changes (a new expiry date alone does not). */
 export function tokenChanged(state: TokenFormState, editing: boolean): boolean {
-  return Object.keys(tokenPayload(state, editing)).length > 0;
+  const payload = tokenPayload(state, editing);
+  return Boolean(payload.credentials || payload.token_id || payload.token_secret || payload.api_token);
+}
+
+/** Days until `iso` (negative once past), or null without a date. */
+export function daysUntil(iso: string | null | undefined, now: Date = new Date()): number | null {
+  if (!iso) return null;
+  const time = new Date(iso).getTime();
+  return Number.isNaN(time) ? null : (time - now.getTime()) / 86_400_000;
+}
+
+/** The token's expiry: a warning/danger badge within 30 days or once expired,
+ * otherwise the plain date (`always`) or nothing. */
+export function TokenExpiryBadge({ expiresAt, always = false }: { expiresAt: string | null | undefined; always?: boolean }) {
+  const { t, i18n } = useTranslation();
+  const days = daysUntil(expiresAt);
+  if (days === null) return always ? <span className="mutedText">{t("connection.tokenNeverExpires")}</span> : null;
+  const date = new Date(expiresAt as string).toLocaleDateString(i18n.language);
+  if (days <= 0) return <StatusBadge tone="danger" label={t("connection.tokenExpired", { date })} />;
+  if (days <= 30) {
+    return (
+      <StatusBadge
+        tone={days <= 7 ? "danger" : "warning"}
+        label={t("connection.tokenExpiresIn", { count: Math.floor(days), date })}
+      />
+    );
+  }
+  return always ? <span>{t("connection.tokenValidUntil", { date })}</span> : null;
 }
 
 /** Port inputs keep the raw string while editing (clearing must not snap
@@ -190,6 +268,22 @@ export function TokenFields({
               details={t(`connection.${p}.tokenSecretDetails`)}
             />
           </div>
+          <div className="field">
+            <label className="label" htmlFor={`${idPrefix}-token-expires`}>
+              {t("connection.tokenExpiresOn")}
+            </label>
+            <input
+              id={`${idPrefix}-token-expires`}
+              type="date"
+              className="input"
+              value={state.expiresOn}
+              onChange={(e) => set({ expiresOn: e.target.value, expiresTouched: true })}
+              aria-describedby={`${idPrefix}-token-expires-hint`}
+            />
+            <p id={`${idPrefix}-token-expires-hint`} className="mutedText">
+              {t(`connection.${p}.tokenExpiresHint`)}
+            </p>
+          </div>
         </>
       ) : (
         <>
@@ -246,6 +340,35 @@ export function TokenFields({
               {t("connection.tokenNameHint")}
             </p>
           </div>
+          <div className="field">
+            <label className="label" htmlFor={`${idPrefix}-token-lifetime`}>
+              {t("connection.tokenLifetime")}
+            </label>
+            <input
+              id={`${idPrefix}-token-lifetime`}
+              type="number"
+              min={1}
+              max={3650}
+              className="input"
+              value={state.lifetimeDays}
+              onChange={(e) => set({ lifetimeDays: e.target.value })}
+              placeholder={t("connection.tokenLifetimePlaceholder")}
+              aria-describedby={`${idPrefix}-token-lifetime-hint`}
+            />
+            <p id={`${idPrefix}-token-lifetime-hint`} className="mutedText">
+              {t(`connection.${p}.tokenLifetimeHint`)}
+            </p>
+          </div>
+          {editing && (
+            <label className={`${styles.fullRow} ${styles.modeOption}`}>
+              <input
+                type="checkbox"
+                checked={state.deleteReplaced}
+                onChange={(e) => set({ deleteReplaced: e.target.checked })}
+              />
+              {t("connection.deleteReplacedToken", { token: storedTokenId ?? "" })}
+            </label>
+          )}
         </>
       )}
     </>
@@ -328,9 +451,12 @@ export function HealthCell({
   status,
   checkedAt,
   secretSet = true,
+  tokenExpiresAt,
 }: {
   status: ConnectionHealthStatus;
   checkedAt: string | null;
+  /** The stored token expiry: a badge appears within 30 days of it. */
+  tokenExpiresAt?: string | null;
   /** False for a connection imported from a configuration backup: the token
    * ID is known, the secret still has to be entered (Edit). */
   secretSet?: boolean;
@@ -347,6 +473,7 @@ export function HealthCell({
           <StatusBadge tone="warning" label={t("connection.secretMissing")} />
         </span>
       )}
+      <TokenExpiryBadge expiresAt={tokenExpiresAt} />
       <span className="mutedText">
         {heartbeat ? t("connection.lastHeartbeat", { time: heartbeat }) : t("connection.neverChecked")}
       </span>

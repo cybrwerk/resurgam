@@ -19,9 +19,11 @@ import {
   ConnectionTestResult,
   HealthCell,
   RequiredPermissionsPanel,
+  TokenExpiryBadge,
   TokenFields,
   emptyTokenState,
   parsePort,
+  renewTokenState,
   tokenChanged,
   tokenPayload,
   type TokenFormState,
@@ -32,6 +34,7 @@ import { InlineAlert } from "../components/InlineAlert";
 import { Modal } from "../components/Modal";
 import { PageHeader } from "../components/PageHeader";
 import { Panel } from "../components/Panel";
+import { TokenAutoExtendPanel } from "../components/TokenAutoExtendPanel";
 import { PruneSimulationButton } from "../components/PruneSimulationButton";
 import { QueryState } from "../components/QueryState";
 import { StatusBadge } from "../components/StatusBadge";
@@ -1069,9 +1072,13 @@ function PveClusterDetailModal({
           )}
           <dt>{t("connection.tokenId")}</dt>
           <dd>{cluster.token_id ? <code>{cluster.token_id}</code> : "—"}</dd>
+          <dt>{t("connection.tokenExpiry")}</dt>
+          <dd>
+            <TokenExpiryBadge expiresAt={cluster.api_token_expires_at} always />
+          </dd>
           <dt>{t("pveClusters.healthStatus")}</dt>
           <dd>
-            <HealthCell status={cluster.last_health_status} checkedAt={cluster.last_health_check_at} secretSet={cluster.token_secret_set !== false} />
+            <HealthCell status={cluster.last_health_status} checkedAt={cluster.last_health_check_at} secretSet={cluster.token_secret_set !== false} tokenExpiresAt={cluster.api_token_expires_at} />
           </dd>
           <dt>{t("pveClusters.linkedPbsInstances")}</dt>
           <dd>
@@ -1105,6 +1112,8 @@ function PveClusterDetailModal({
             </>
           )}
         </dl>
+
+        <TokenAutoExtendPanel cluster={cluster} queryKey={QUERY_KEY} className={localStyles.modalSection} />
 
         <Panel
           title={t("labSetup.panelTitle")}
@@ -1190,7 +1199,24 @@ function PveClusterDetailModal({
           <button type="button" className="button" onClick={() => testMutation.mutate()} disabled={testMutation.isPending}>
             {t("pbsInstances.testConnection")}
           </button>
-          <button type="button" className="button buttonPrimary" onClick={() => setEditing(true)}>
+          <button
+            type="button"
+            className="button"
+            onClick={() => {
+              setToken(renewTokenState());
+              setEditing(true);
+            }}
+          >
+            {t("connection.renewToken")}
+          </button>
+          <button
+            type="button"
+            className="button buttonPrimary"
+            onClick={() => {
+              setToken(emptyTokenState(cluster.api_token_expires_at));
+              setEditing(true);
+            }}
+          >
             {t("common.edit")}
           </button>
         </div>
@@ -1471,7 +1497,7 @@ export function PveClustersPage() {
     {
       key: "health",
       header: t("pveClusters.healthStatus"),
-      render: (row) => <HealthCell status={row.last_health_status} checkedAt={row.last_health_check_at} secretSet={row.token_secret_set !== false} />,
+      render: (row) => <HealthCell status={row.last_health_status} checkedAt={row.last_health_check_at} secretSet={row.token_secret_set !== false} tokenExpiresAt={row.api_token_expires_at} />,
     },
     {
       key: "lab",

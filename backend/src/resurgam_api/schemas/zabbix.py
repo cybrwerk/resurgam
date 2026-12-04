@@ -185,6 +185,22 @@ class ZabbixChangeAnomaliesOut(BaseModel):
     critical_workloads: int = Field(description="Of those, workloads where both signals fired (possible ransomware).")
 
 
+class ZabbixApiTokensOut(BaseModel):
+    """Expiry of RESURGAM's API tokens for PVE clusters and PBS instances (PVE 9.3
+    token policy) in one payload -- a single Zabbix master item. Disabled
+    connections and tokens without a known expiry date are not counted."""
+
+    expired: int = Field(description="Connections whose API token has expired.")
+    expiring_7d: int = Field(description="Connections whose API token expires within 7 days (not yet expired).")
+    expiring_30d: int = Field(
+        description="Connections whose API token expires within 30 days (not yet expired; includes `expiring_7d`)."
+    )
+    earliest_expiry_days: float = Field(
+        description="Days until the first of these tokens expires (negative once expired); -1000 when no token has an "
+        "expiry date."
+    )
+
+
 class ZabbixSetupOut(BaseModel):
     """What the Zabbix monitoring wizard shows: the address Zabbix must use,
     the template, and what Zabbix will discover right now."""
