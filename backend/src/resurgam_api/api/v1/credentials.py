@@ -64,6 +64,7 @@ def _credential_rows(db: Session) -> list[CredentialOut]:
                 owner_label=instance.display_name,
                 created_at=ref.created_at,
                 last_rotated_at=ref.last_rotated_at,
+                expires_at=instance.api_token_expires_at,
             )
         )
     for cluster in pve_clusters:
@@ -79,6 +80,7 @@ def _credential_rows(db: Session) -> list[CredentialOut]:
                 owner_label=cluster.display_name,
                 created_at=ref.created_at,
                 last_rotated_at=ref.last_rotated_at,
+                expires_at=cluster.api_token_expires_at,
             )
         )
     rows.sort(key=lambda r: r.owner_label)
@@ -125,6 +127,8 @@ def rotate_credential(
     provider = LocalEncryptedSecretsProvider(db, settings.secrets_local_encryption_key)
     provider.store(secret_ref.reference_key, body.new_value)
     secret_ref.last_rotated_at = datetime.now(UTC)
+    owner = db.get(PbsInstance if credential.owner_type == "pbs_instance" else PveCluster, credential.owner_id)
+    owner.api_token_expires_at = body.expires_at
 
     _record_audit(
         db,
@@ -132,7 +136,11 @@ def rotate_credential(
         actor_user_id=user.user_id,
         action="credential_rotated",
         target_id=secret_reference_id,
-        detail={"owner_type": credential.owner_type, "owner_id": str(credential.owner_id)},
+        detail={
+            "owner_type": credential.owner_type,
+            "owner_id": str(credential.owner_id),
+            "expires_at": body.expires_at.isoformat() if body.expires_at else None,
+        },
     )
     db.commit()
-    return credential.model_copy(update={"last_rotated_at": secret_ref.last_rotated_at})
+    return credential.model_copy(update={"last_rotated_at": secret_ref.last_rotated_at, "expires_at": body.expires_at})

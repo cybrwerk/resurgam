@@ -60,7 +60,7 @@ describe("CredentialsPage", () => {
     await user.click(within(dialog).getByRole("button", { name: "Rotate" }));
 
     await waitFor(() =>
-      expect(credentialsApi.rotate).toHaveBeenCalledWith("ref-1", "new-secret-token"),
+      expect(credentialsApi.rotate).toHaveBeenCalledWith("ref-1", "new-secret-token", null),
     );
   });
 });

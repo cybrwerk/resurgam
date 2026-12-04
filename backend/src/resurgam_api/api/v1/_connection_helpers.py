@@ -26,7 +26,7 @@ from resurgam_api.connectivity.token_format import (
     token_id_from_stored,
     token_secret_missing,
 )
-from resurgam_api.connectivity.token_provisioning import TokenProvisioningError, provision_token
+from resurgam_api.connectivity.token_provisioning import ProvisionedToken, TokenProvisioningError, provision_token
 from resurgam_api.errors import ResurgamApiError
 from resurgam_api.models.secrets import SecretReference
 from resurgam_api.schemas.connectivity import (
@@ -99,12 +99,21 @@ def required_privileges_out(product: Product) -> RequiredPrivilegesOut:
 
 
 def provision(
-    product: Product, host: str, port: int, trust: TrustConfig, credentials: TokenLoginCredentials, settings: Settings
-) -> str:
-    """Credentials mode -> stored combined token, or a ResurgamApiError
-    whose code is the provisioning error code (e.g. `tfa_required`)."""
+    product: Product,
+    host: str,
+    port: int,
+    trust: TrustConfig,
+    credentials: TokenLoginCredentials,
+    settings: Settings,
+    *,
+    replace_token_id: str | None = None,
+) -> ProvisionedToken:
+    """Credentials mode -> the new token (stored combined token, expiry), or a
+    ResurgamApiError whose code is the provisioning error code (e.g.
+    `tfa_required`). `replace_token_id`: the stored token this one replaces;
+    deleted on the server if it belongs to the same user (renewal)."""
     try:
-        provisioned = provision_token(
+        return provision_token(
             product,
             host,
             port,
@@ -113,10 +122,11 @@ def provision(
             credentials.password,
             credentials.token_name,
             timeout=max(settings.connectivity_timeout_seconds, 10.0),
+            lifetime_days=credentials.token_lifetime_days,
+            replace_token_id=replace_token_id,
         )
     except TokenProvisioningError as exc:
         raise ResurgamApiError(code=exc.code, message=exc.message, status_code=exc.status_code) from None
-    return provisioned.stored_token
 
 
 def retrieve_token(db: Session, settings: Settings, secret_ref_id: uuid.UUID) -> str | None:

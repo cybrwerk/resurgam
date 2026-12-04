@@ -6,7 +6,8 @@ the signed update bundle, where the appliance's Updates page shows it before you
 
 ## Unreleased
 
-Fixes from the full function test of 0.3.3 against PVE 9.3.1 and PBS 4.2 (2026-12-03):
+PVE 9.3 API token policy support, plus fixes from the full function test of 0.3.3 against PVE 9.3.1 and
+PBS 4.2 (2026-12-03):
 
 - **No more HTTP 500 for long secrets.** bcrypt 5 refuses input over 72 bytes. A local or break-glass
   login with a longer password now gets the normal "wrong password" answer, and setting such a
@@ -39,6 +40,25 @@ Fixes from the full function test of 0.3.3 against PVE 9.3.1 and PBS 4.2 (2026-1
   `GET /pbs-instances/{id}/sync-jobs` with HTTP 500. `GET /audit-events?actor_user_id=` with a value
   that is not a user ID is now a 422 instead of a database error.
 - **API docs**: every response field and every query/path parameter now has a description in /docs.
+- **API token expiry and the PVE 9.3 token policy** (ADR 0037): PVE 9.3 can require API tokens to expire
+  (datacenter "API token policy"). Under such a policy, "Let RESURGAM create its own token" failed ("the
+  datacenter token policy requires an expiration date").
+  - RESURGAM now reads the policy and creates a compliant token: the maximum lifetime, 365 days if only
+    an expiry is required, or the lifetime you enter ("Token lifetime (days)"; refused if longer than the
+    policy allows). PBS tokens can get a lifetime too.
+  - For a token created by hand, enter its expiry date ("Token expires on"; also when rotating it under
+    Administration → Credentials).
+  - Alarms 30 and 7 days before a token expires and once it has expired (Dashboard, alert mailer), a
+    badge in the PVE cluster and PBS instance lists, and "token_expired" in the connection check.
+  - "Renew token" creates a new token under a dated name and deletes the old one.
+  - Optional auto-extend per PVE cluster: with one extra right (User.Modify on a PVE group that holds only
+    RESURGAM's service user; the page shows the commands) RESURGAM extends its own token before it expires,
+    within the policy's maximum. Audited; an alarm if PVE refuses (e.g. the policy forbids extending).
+  - Zabbix: expired and soon-expiring tokens with triggers (template revision 0.3-7; re-import it).
+  - API: `token_lifetime_days` in `credentials`, `token_expires_at` and `delete_replaced_token` on PVE
+    cluster / PBS instance create and update, `api_token_expires_at` in their responses, `expires_at` on
+    `/credentials`, `GET /zabbix/api-tokens`, `POST /pve-clusters/{id}/token-auto-extend/check`,
+    `PUT /pve-clusters/{id}/token-auto-extend`, alarm types `api_token_*`. Migration 0080.
 
 ## 0.3.3
 

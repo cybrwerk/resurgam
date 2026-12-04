@@ -95,6 +95,7 @@ def check_pbs_health(
     timeout: float = 5.0,
     *,
     check_privileges: bool = True,
+    token_expires_at: datetime | None = None,
 ) -> HealthCheckResult:
     """Classified connection check against a PBS instance. `token` is the
     stored combined token (`user@realm!name:secret`). Never raises for
@@ -112,6 +113,7 @@ def check_pbs_health(
         auth_scheme="PBSAPIToken",
         required=PBS_REQUIRED_PRIVILEGES,
         check_privileges=check_privileges,
+        token_expires_at=token_expires_at,
     )
 
 
@@ -123,6 +125,7 @@ def check_pve_health(
     timeout: float = 5.0,
     *,
     check_privileges: bool = True,
+    token_expires_at: datetime | None = None,
 ) -> HealthCheckResult:
     """Classified connection check against a PVE cluster. `token` is the
     stored combined token (`user@realm!name=secret`). Same contract as
@@ -138,6 +141,7 @@ def check_pve_health(
         auth_scheme="PVEAPIToken",
         required=PVE_REQUIRED_PRIVILEGES,
         check_privileges=check_privileges,
+        token_expires_at=token_expires_at,
     )
 
 
@@ -186,6 +190,7 @@ def _check(
     auth_scheme: str,
     required: tuple[RequiredPrivilege, ...],
     check_privileges: bool,
+    token_expires_at: datetime | None = None,
 ) -> HealthCheckResult:
     if token_secret_missing(token):
         # Imported from a configuration backup (secrets are never exported)
@@ -248,6 +253,17 @@ def _check(
         return _unreachable(where, product, exc, ip)
 
     if response.status_code == 401:
+        if token_expires_at is not None and token_expires_at <= datetime.now(UTC):
+            # PVE/PBS give no reason for a 401; the stored expiry date does.
+            return HealthCheckResult(
+                status=ConnectionHealthStatus.AUTH_FAILED,
+                message=(
+                    f"token_expired: the API token expired on {token_expires_at:%Y-%m-%d %H:%M} UTC, so {product} "
+                    f"rejects it (HTTP 401). Renew it: edit the {product} entry and let RESURGAM create a new token "
+                    "(or enter a new one)."
+                ),
+                resolved_ip=ip,
+            )
         return HealthCheckResult(
             status=ConnectionHealthStatus.AUTH_FAILED,
             message=(

@@ -16,6 +16,7 @@ from resurgam_api.api.v1._connection_helpers import (
     upstream_error,
 )
 from resurgam_api.auth.dependency import require_role
+from resurgam_api.collector.heartbeat import run_token_auto_extend
 from resurgam_api.config import Settings, get_settings
 from resurgam_api.connectivity.health import apply_health_result, check_pve_health
 from resurgam_api.connectivity.models import TrustConfig, VzdumpJob
@@ -34,6 +35,7 @@ from resurgam_api.connectivity.pve_api import (
     set_vzdump_job_enabled,
     update_vzdump_job,
 )
+from resurgam_api.connectivity.token_autoextend import check_auto_extend
 from resurgam_api.db import get_db
 from resurgam_api.errors import ResurgamApiError
 from resurgam_api.lab_setup.uplink import UplinkConfig, raise_if_invalid, uplink_config_from_cluster
@@ -73,6 +75,8 @@ from resurgam_api.schemas.pve import (
     PvePoolOut,
     PveStorageOut,
     PveVmidCheckOut,
+    TokenAutoExtendCheckOut,
+    TokenAutoExtendRequest,
     VzdumpJobCreateRequest,
     VzdumpJobOut,
     VzdumpJobUpdateRequest,
@@ -147,6 +151,10 @@ def _to_out(db: Session, cluster: PveCluster, settings: Settings) -> PveClusterO
         tls_fingerprint_sha256=cluster.tls_fingerprint_sha256,
         token_id=stored_token_id(db, settings, cluster.api_token_secret_ref_id),
         token_secret_set=stored_token_secret_set(db, settings, cluster.api_token_secret_ref_id),
+        api_token_expires_at=cluster.api_token_expires_at,
+        api_token_auto_extend=cluster.api_token_auto_extend,
+        api_token_auto_extend_checked_at=cluster.api_token_auto_extend_checked_at,
+        api_token_auto_extend_error=cluster.api_token_auto_extend_error,
         allowed_target_storages=cluster.allowed_target_storages,
         restore_network_rules=cluster.restore_network_rules,
         require_restore_approval=cluster.require_restore_approval,
@@ -278,9 +286,12 @@ def create_pve_cluster(
 
     if body.credentials is not None:
         trust = TrustConfig(trust_mode=body.tls_trust_mode, fingerprint_sha256=body.tls_fingerprint_sha256)
-        token = provision("pve", body.host, body.port, trust, body.credentials, settings)
+        provisioned = provision("pve", body.host, body.port, trust, body.credentials, settings)
+        token = provisioned.stored_token
+        token_expires_at = provisioned.expires_at
     else:
         token = body.stored_token()
+        token_expires_at = body.token_expires_at
     provider = LocalEncryptedSecretsProvider(db, settings.secrets_local_encryption_key)
     provider.store(reference_key, token)
 
@@ -291,6 +302,7 @@ def create_pve_cluster(
         tls_trust_mode=body.tls_trust_mode.value,
         tls_fingerprint_sha256=body.tls_fingerprint_sha256,
         api_token_secret_ref_id=secret_ref.id,
+        api_token_expires_at=token_expires_at,
         allowed_target_storages=body.allowed_target_storages,
         restore_network_rules=body.restore_network_rules,
         require_restore_approval=body.require_restore_approval,
@@ -495,7 +507,20 @@ def update_pve_cluster(
 
     if body.credentials is not None:
         trust = TrustConfig(trust_mode=new_trust_mode, fingerprint_sha256=new_fingerprint)
-        new_token = provision("pve", new_host, new_port, trust, body.credentials, settings)
+        provisioned = provision(
+            "pve",
+            new_host,
+            new_port,
+            trust,
+            body.credentials,
+            settings,
+            replace_token_id=(
+                stored_token_id(db, settings, cluster.api_token_secret_ref_id) if body.delete_replaced_token else None
+            ),
+        )
+        new_token = provisioned.stored_token
+        cluster.api_token_expires_at = provisioned.expires_at
+        replaced_token_deleted = provisioned.replaced_token_deleted
     else:
         new_token = updated_token(
             "pve",
@@ -504,6 +529,11 @@ def update_pve_cluster(
             token_secret=body.token_secret,
             api_token=body.api_token,
         )
+        if "token_expires_at" in body.model_fields_set:
+            cluster.api_token_expires_at = body.token_expires_at
+        elif new_token is not None:
+            cluster.api_token_expires_at = None  # a new hand-made token: expiry unknown until entered
+        replaced_token_deleted = False
     if new_token is not None:
         secret_ref = db.get(SecretReference, cluster.api_token_secret_ref_id)
         provider = LocalEncryptedSecretsProvider(db, settings.secrets_local_encryption_key)
@@ -531,7 +561,94 @@ def update_pve_cluster(
             "port": new_port,
             "api_token_rotated": new_token is not None,
             "token_mode": "credentials" if body.credentials is not None else "token",
+            "api_token_expires_at": cluster.api_token_expires_at.isoformat() if cluster.api_token_expires_at else None,
+            "replaced_token_deleted": replaced_token_deleted,
         },
+    )
+    db.commit()
+    db.refresh(cluster)
+    return _to_out(db, cluster, settings)
+
+
+def _auto_extend_status(db: Session, settings: Settings, cluster: PveCluster) -> TokenAutoExtendCheckOut:
+    trust, token = _cluster_trust_and_token(db, settings, cluster)
+    status = check_auto_extend(cluster.host, cluster.port, trust, token, settings.connectivity_timeout_seconds)
+    if status.can_read_own_token:
+        cluster.api_token_expires_at = status.expires_at  # PVE's own value beats a typed-in date
+    return TokenAutoExtendCheckOut(
+        ready=status.ready,
+        message=status.message,
+        token_id=status.token_id,
+        can_read_own_token=status.can_read_own_token,
+        expires_at=status.expires_at,
+        privilege_separated=status.privilege_separated,
+        extension_allowed=status.extension_allowed,
+        max_lifetime_seconds=status.policy.max_lifetime_seconds,
+        setup_commands=list(status.setup_commands),
+    )
+
+
+@router.post(
+    "/{cluster_id}/token-auto-extend/check",
+    response_model=TokenAutoExtendCheckOut,
+    summary="Check whether RESURGAM can extend its own PVE token",
+)
+def check_pve_cluster_token_auto_extend(
+    cluster_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    _user=Depends(_require_platform_admin),
+) -> TokenAutoExtendCheckOut:
+    """Reads the token's own entry and the datacenter token policy on PVE (ADR
+    0037 §5) and says whether auto-extend can work, with the `pveum` commands
+    that set it up. Changes nothing on PVE; stores the token's real expiry
+    when it is readable."""
+    cluster = _get_cluster_or_404(db, cluster_id)
+    out = _auto_extend_status(db, settings, cluster)
+    db.commit()
+    return out
+
+
+@router.put(
+    "/{cluster_id}/token-auto-extend",
+    response_model=PveClusterOut,
+    summary="Switch auto-extend of the PVE token on or off",
+    responses={422: {"description": "`token_auto_extend_not_ready`: the token cannot extend itself yet."}},
+)
+def set_pve_cluster_token_auto_extend(
+    cluster_id: uuid.UUID,
+    body: TokenAutoExtendRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    user=Depends(_require_platform_admin),
+) -> PveClusterOut:
+    """Switching on runs the check first and runs a first extension check right
+    away; switching off stops it (the expiry alarms stay)."""
+    cluster = _get_cluster_or_404(db, cluster_id)
+    if body.enabled:
+        status = _auto_extend_status(db, settings, cluster)
+        if not status.ready:
+            db.commit()
+            raise ResurgamApiError(
+                code="token_auto_extend_not_ready",
+                message=status.message,
+                status_code=422,
+                details={"setup_commands": status.setup_commands},
+            )
+        cluster.api_token_auto_extend = True
+        _trust, token = _cluster_trust_and_token(db, settings, cluster)
+        run_token_auto_extend(db, settings, cluster, token, force=True)
+    else:
+        cluster.api_token_auto_extend = False
+        cluster.api_token_auto_extend_error = None
+    _record_audit(
+        db,
+        request,
+        actor_user_id=user.user_id,
+        action="pve_cluster_token_auto_extend_set",
+        target_id=cluster.id,
+        detail={"enabled": body.enabled},
     )
     db.commit()
     db.refresh(cluster)
@@ -556,7 +673,14 @@ def test_pve_cluster_connection(
     """
     cluster = _get_cluster_or_404(db, cluster_id)
     trust, token = _cluster_trust_and_token(db, settings, cluster)
-    result = check_pve_health(cluster.host, cluster.port, trust, token, timeout=settings.connectivity_timeout_seconds)
+    result = check_pve_health(
+        cluster.host,
+        cluster.port,
+        trust,
+        token,
+        timeout=settings.connectivity_timeout_seconds,
+        token_expires_at=cluster.api_token_expires_at,
+    )
     apply_health_result(cluster, result)
 
     _record_audit(

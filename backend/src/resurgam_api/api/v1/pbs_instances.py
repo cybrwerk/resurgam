@@ -182,9 +182,12 @@ def create_pbs_instance(
 
     if body.credentials is not None:
         trust = TrustConfig(trust_mode=body.tls_trust_mode, fingerprint_sha256=body.tls_fingerprint_sha256)
-        token = provision("pbs", body.host, body.port, trust, body.credentials, settings)
+        provisioned = provision("pbs", body.host, body.port, trust, body.credentials, settings)
+        token = provisioned.stored_token
+        token_expires_at = provisioned.expires_at
     else:
         token = body.stored_token()
+        token_expires_at = body.token_expires_at
     provider = LocalEncryptedSecretsProvider(db, settings.secrets_local_encryption_key)
     provider.store(reference_key, token)
 
@@ -196,6 +199,7 @@ def create_pbs_instance(
         tls_trust_mode=body.tls_trust_mode.value,
         tls_fingerprint_sha256=body.tls_fingerprint_sha256,
         api_token_secret_ref_id=secret_ref.id,
+        api_token_expires_at=token_expires_at,
         last_health_status=ConnectionHealthStatus.UNKNOWN.value,
     )
     db.add(instance)
@@ -320,7 +324,20 @@ def update_pbs_instance(
 
     if body.credentials is not None:
         trust = TrustConfig(trust_mode=new_trust_mode, fingerprint_sha256=new_fingerprint)
-        new_token = provision("pbs", new_host, new_port, trust, body.credentials, settings)
+        provisioned = provision(
+            "pbs",
+            new_host,
+            new_port,
+            trust,
+            body.credentials,
+            settings,
+            replace_token_id=(
+                stored_token_id(db, settings, instance.api_token_secret_ref_id) if body.delete_replaced_token else None
+            ),
+        )
+        new_token = provisioned.stored_token
+        instance.api_token_expires_at = provisioned.expires_at
+        replaced_token_deleted = provisioned.replaced_token_deleted
     else:
         new_token = updated_token(
             "pbs",
@@ -329,6 +346,11 @@ def update_pbs_instance(
             token_secret=body.token_secret,
             api_token=body.api_token,
         )
+        if "token_expires_at" in body.model_fields_set:
+            instance.api_token_expires_at = body.token_expires_at
+        elif new_token is not None:
+            instance.api_token_expires_at = None  # a new hand-made token: expiry unknown until entered
+        replaced_token_deleted = False
     if new_token is not None:
         secret_ref = db.get(SecretReference, instance.api_token_secret_ref_id)
         provider = LocalEncryptedSecretsProvider(db, settings.secrets_local_encryption_key)
@@ -346,6 +368,10 @@ def update_pbs_instance(
             "port": new_port,
             "api_token_rotated": new_token is not None,
             "token_mode": "credentials" if body.credentials is not None else "token",
+            "api_token_expires_at": instance.api_token_expires_at.isoformat()
+            if instance.api_token_expires_at
+            else None,
+            "replaced_token_deleted": replaced_token_deleted,
         },
     )
     db.commit()
@@ -371,7 +397,14 @@ def test_pbs_instance_connection(
     """
     instance = _get_instance_or_404(db, instance_id)
     trust, token = _instance_trust_and_token(db, settings, instance)
-    result = check_pbs_health(instance.host, instance.port, trust, token, timeout=settings.connectivity_timeout_seconds)
+    result = check_pbs_health(
+        instance.host,
+        instance.port,
+        trust,
+        token,
+        timeout=settings.connectivity_timeout_seconds,
+        token_expires_at=instance.api_token_expires_at,
+    )
     apply_health_result(instance, result)
 
     _record_audit(
