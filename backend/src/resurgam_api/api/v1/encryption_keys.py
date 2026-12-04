@@ -17,8 +17,9 @@ log and announced by mail to the platform admins.
 import logging
 import uuid
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -51,6 +52,8 @@ from resurgam_api.schemas.encryption_key import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/encryption-keys", tags=["encryption-keys"])
+
+_KEY_ID = Path(description="Encryption key ID in RESURGAM, as listed by `GET /encryption-keys`.")
 
 
 # --- helpers -------------------------------------------------------------------
@@ -269,7 +272,7 @@ def upload_encryption_key(
 
 @router.patch("/{key_id}", response_model=EncryptionKeyOut)
 def update_encryption_key(
-    key_id: uuid.UUID,
+    key_id: Annotated[uuid.UUID, _KEY_ID],
     body: EncryptionKeyUpdateRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -301,7 +304,7 @@ def update_encryption_key(
 
 @router.delete("/{key_id}", status_code=204)
 def delete_encryption_key(
-    key_id: uuid.UUID,
+    key_id: Annotated[uuid.UUID, _KEY_ID],
     request: Request,
     force: bool = Query(
         default=False,
@@ -347,7 +350,7 @@ def delete_encryption_key(
     },
 )
 def download_encryption_key(
-    key_id: uuid.UUID,
+    key_id: Annotated[uuid.UUID, _KEY_ID],
     body: EncryptionKeyDownloadRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -388,7 +391,7 @@ def download_encryption_key(
     },
 )
 def download_key_sheet(
-    key_id: uuid.UUID,
+    key_id: Annotated[uuid.UUID, _KEY_ID],
     body: EncryptionKeyDownloadRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -429,7 +432,7 @@ def download_key_sheet(
 
 @router.post("/{key_id}/confirm-copy", response_model=EncryptionKeyOut)
 def confirm_key_copy(
-    key_id: uuid.UUID,
+    key_id: Annotated[uuid.UUID, _KEY_ID],
     request: Request,
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_session_user),
@@ -555,7 +558,7 @@ def import_encryption_keys(
 
 @router.get("/tenants/{customer_id}/download-permission", response_model=TenantKeyDownloadPermissionOut)
 def get_tenant_download_permission(
-    customer_id: uuid.UUID,
+    customer_id: Annotated[uuid.UUID, Path(description="Customer ID.")],
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> TenantKeyDownloadPermissionOut:
@@ -571,7 +574,7 @@ def get_tenant_download_permission(
 
 @router.put("/tenants/{customer_id}/download-permission", response_model=TenantKeyDownloadPermissionOut)
 def set_tenant_download_permission(
-    customer_id: uuid.UUID,
+    customer_id: Annotated[uuid.UUID, Path(description="Customer ID.")],
     body: TenantKeyDownloadPermissionRequest,
     request: Request,
     db: Session = Depends(get_db),

@@ -37,20 +37,24 @@ class LabAgentJobOut(BaseModel):
     only when the snapshot's own `Datastore` has one configured.
     """
 
-    member_id: UUID
-    pbs_host: str
-    pbs_port: int
-    pbs_datastore: str
-    pbs_namespace: str
-    backup_type: str
-    backup_id: str
-    snapshot_time: datetime
-    target_vmid: int
-    target_node: str
-    target_storage: str
-    vnet_name: str
-    pool: str
-    encryption_keyfile: str | None = None
+    member_id: UUID = Field(description="Lab run member ID; claim it with `POST /lab-agent/jobs/{member_id}/claim`.")
+    pbs_host: str = Field(description="Host name or IP of the PBS instance holding the snapshot.")
+    pbs_port: int = Field(description="API port of that PBS instance, usually `8007`.")
+    pbs_datastore: str = Field(description="PBS datastore name.")
+    pbs_namespace: str = Field(description="PBS namespace of the backup group; empty = root.")
+    backup_type: str = Field(description="`vm`, `ct` or `host`.")
+    backup_id: str = Field(description="PBS backup ID, usually the source VMID, e.g. `105`.")
+    snapshot_time: datetime = Field(description="Backup time of the snapshot to map.")
+    target_vmid: int = Field(description="VMID to create the lab VM under.")
+    target_node: str = Field(description="PVE node to create the lab VM on.")
+    target_storage: str = Field(description="PVE storage for the lab VM's own volumes.")
+    vnet_name: str = Field(description="Isolated SDN VNet created for this lab run; the VM's NICs go there.")
+    pool: str = Field(description="PVE pool the lab VM joins, always `resurgam-lab`.")
+    encryption_keyfile: str | None = Field(
+        default=None,
+        description="Content of the PBS keyfile the snapshot is encrypted with; null for an unencrypted backup or "
+        "when RESURGAM does not hold that key (the job then fails at map time).",
+    )
 
 
 class LabAgentStatusUpdate(BaseModel):
@@ -73,11 +77,19 @@ class LabAgentFileIndexJobOut(BaseModel):
     reaches directly via `qm guest exec` -- no boot needed.
     """
 
-    id: UUID
-    file_index_method: Literal["guest_exec_live", "guest_exec_ephemeral"]
-    target_vmid: int
-    target_node: str
-    since: datetime | None = None
+    id: UUID = Field(description="File index job ID; claim it with `POST /lab-agent/file-index-jobs/{job_id}/claim`.")
+    file_index_method: Literal["guest_exec_live", "guest_exec_ephemeral"] = Field(
+        description="`guest_exec_live`: index the running production VM via the guest agent. "
+        "`guest_exec_ephemeral`: map the snapshot, boot it as a throwaway VM, index it, destroy it."
+    )
+    target_vmid: int = Field(
+        description="Live: the production VM's own VMID. Ephemeral: the free VMID allocated for the throwaway VM."
+    )
+    target_node: str = Field(description="PVE node the target VM runs on, or is to be created on.")
+    since: datetime | None = Field(
+        default=None,
+        description="Always null in this listing; the real cutoff is returned by the claim call.",
+    )
     # A real gap found live (2026-09-24): the guest-side enumeration
     # command had no awareness of the group's own exclude patterns at
     # all -- it walked (and transferred back) the *entire* drive,
@@ -88,25 +100,43 @@ class LabAgentFileIndexJobOut(BaseModel):
     # Sent here so the agent can prune excluded subtrees during
     # enumeration itself, not just filter the results after a full,
     # unfiltered walk and transfer.
-    exclude_patterns: list[str] = Field(default_factory=list)
+    exclude_patterns: list[str] = Field(
+        default_factory=list,
+        description="The backup group's exclude patterns (Python regexes, case-insensitive, searched in the path); "
+        "skip matching subtrees while walking.",
+    )
 
     # guest_exec_ephemeral only -- same PBS coordinates as LabAgentJobOut,
     # for the agent's map+boot machinery (Recovery Lab, ADR 0019/0020).
-    target_storage: str | None = None
-    pbs_host: str | None = None
-    pbs_port: int | None = None
-    pbs_datastore: str | None = None
-    pbs_namespace: str | None = None
-    backup_type: str | None = None
-    backup_id: str | None = None
-    snapshot_time: datetime | None = None
-    pool: str | None = None
+    target_storage: str | None = Field(
+        default=None,
+        description="Ephemeral only: PVE storage for the throwaway VM, from the customer's File Index settings; "
+        "null for live, or when the customer has no such setting.",
+    )
+    pbs_host: str | None = Field(default=None, description="Ephemeral only: PBS host name or IP; null for live.")
+    pbs_port: int | None = Field(default=None, description="Ephemeral only: PBS API port; null for live.")
+    pbs_datastore: str | None = Field(default=None, description="Ephemeral only: PBS datastore name; null for live.")
+    pbs_namespace: str | None = Field(
+        default=None, description="Ephemeral only: PBS namespace (empty = root); null for live."
+    )
+    backup_type: str | None = Field(default=None, description="Ephemeral only: `vm`, `ct` or `host`; null for live.")
+    backup_id: str | None = Field(default=None, description="Ephemeral only: PBS backup ID; null for live.")
+    snapshot_time: datetime | None = Field(
+        default=None, description="Ephemeral only: backup time of the snapshot to boot; null for live."
+    )
+    pool: str | None = Field(
+        default=None, description="Ephemeral only: PVE pool for the throwaway VM, always `resurgam-lab`; null for live."
+    )
     # See `LabAgentJobOut.encryption_keyfile`'s docstring for why this is
     # pushed per-job rather than left to local agent config -- applies to
     # both methods here (guest_exec_live needs it to read the already-
     # running VM's own backup; guest_exec_ephemeral needs it before it
     # can even map the snapshot to boot from).
-    encryption_keyfile: str | None = None
+    encryption_keyfile: str | None = Field(
+        default=None,
+        description="Ephemeral only: content of the PBS keyfile the snapshot is encrypted with; null for an "
+        "unencrypted backup, for a key RESURGAM does not hold, and always for live.",
+    )
 
 
 class LabAgentFileIndexEntryIn(BaseModel):

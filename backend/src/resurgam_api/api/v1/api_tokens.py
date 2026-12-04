@@ -7,8 +7,9 @@ a platform admin can additionally list and revoke everyone's.
 
 import uuid
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api.auth.api_tokens import (
@@ -247,7 +248,7 @@ def list_all_api_tokens(
 
 @router.delete("/{token_id}", status_code=204)
 def revoke_api_token(
-    token_id: uuid.UUID,
+    token_id: Annotated[uuid.UUID, Path(description="API token ID, as listed by `GET /api-tokens`.")],
     request: Request,
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_session_user),

@@ -1,6 +1,7 @@
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api.alert_mailer import SEVERITY_RANK, parse_recipients, send_test_alert
@@ -70,7 +71,9 @@ def _to_out(db: Session, customer_id: uuid.UUID, row: CustomerNotificationSettin
 
 @router.get("/customers/{customer_id}/alert-mailer", response_model=AlertMailerSettingsOut)
 def get_alert_mailer(
-    customer_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
+    customer_id: Annotated[uuid.UUID, Path(description="Customer ID.")],
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(get_current_user),
 ) -> AlertMailerSettingsOut:
     """A customer's alert mailer settings and delivery status. Visible to
     anyone who can see the customer; defaults (off, no recipients) when
@@ -82,7 +85,7 @@ def get_alert_mailer(
 
 @router.put("/customers/{customer_id}/alert-mailer", response_model=AlertMailerSettingsOut)
 def update_alert_mailer(
-    customer_id: uuid.UUID,
+    customer_id: Annotated[uuid.UUID, Path(description="Customer ID.")],
     body: UpdateAlertMailerSettingsRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -137,7 +140,7 @@ def update_alert_mailer(
 
 @router.post("/customers/{customer_id}/alert-mailer/test", response_model=SendTestAlertResponse)
 def send_alert_mailer_test(
-    customer_id: uuid.UUID,
+    customer_id: Annotated[uuid.UUID, Path(description="Customer ID.")],
     body: SendTestAlertRequest,
     request: Request,
     db: Session = Depends(get_db),

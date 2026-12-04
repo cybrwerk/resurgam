@@ -8,8 +8,9 @@ the credentials live only in the job thread's memory, and the job is polled at
 """
 
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api.api.v1.pve_clusters import _cluster_trust_and_token, _get_cluster_or_404
@@ -54,7 +55,7 @@ _require_platform_admin = require_role(RoleKey.PLATFORM_ADMIN)
 
 @router.post("/{cluster_id}/lab-setup/share-helper-template-build-jobs", response_model=LabSetupJobOut, status_code=202)
 def start_share_helper_template_build_job(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, Path(description="PVE cluster ID in RESURGAM, as listed by `GET /pve-clusters`.")],
     body: LabTemplateBuildJobRequest,
     request: Request,
     db: Session = Depends(get_db),

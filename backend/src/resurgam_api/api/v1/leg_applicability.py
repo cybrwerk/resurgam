@@ -1,6 +1,7 @@
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api.api.v1.customers import get_customer_in_scope_or_404
@@ -32,7 +33,9 @@ def _to_out(leg: str, row: ThreeTwoOneOneZeroLegSetting | None, db: Session) -> 
 
 @router.get("/customers/{customer_id}/leg-applicability", response_model=list[LegApplicabilityOut])
 def list_leg_applicability(
-    customer_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
+    customer_id: Annotated[uuid.UUID, Path(description="Customer ID.")],
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(get_current_user),
 ) -> list[LegApplicabilityOut]:
     """Which of the 5 3-2-1-1-0 legs are in scope for this customer's
     Recovery Evidence report -- always returns all 5, defaulting a leg
@@ -51,8 +54,13 @@ def list_leg_applicability(
 
 @router.put("/customers/{customer_id}/leg-applicability/{leg}", response_model=LegApplicabilityOut)
 def update_leg_applicability(
-    customer_id: uuid.UUID,
-    leg: str,
+    customer_id: Annotated[uuid.UUID, Path(description="Customer ID.")],
+    leg: Annotated[
+        str,
+        Path(
+            description="Leg of the 3-2-1-1-0 rule: `copies`, `media_types`, `offsite`, `immutable` or `zero_errors`."
+        ),
+    ],
     body: UpdateLegApplicabilityRequest,
     request: Request,
     db: Session = Depends(get_db),

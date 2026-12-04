@@ -82,7 +82,7 @@ def _job_params(job: VzdumpJob) -> dict:
 
 @router.post("/{cluster_id}/backup-jobs/{job_id}/run", response_model=BackupRunOut, status_code=202)
 def run_backup_job_now(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, Path(description="PVE cluster ID in RESURGAM, as listed by `GET /pve-clusters`.")],
     job_id: Annotated[str, Path(pattern=r"^[A-Za-z0-9_\-:.]{1,64}$", description="The vzdump job id.")],
     request: Request,
     db: Session = Depends(get_db),
@@ -169,8 +169,8 @@ def run_backup_job_now(
 
 @router.get("/{cluster_id}/tasks/{node}/{upid}", response_model=PveTaskProgressOut)
 def get_pve_task_progress(
-    cluster_id: uuid.UUID,
-    node: PveNodeName,
+    cluster_id: Annotated[uuid.UUID, Path(description="PVE cluster ID in RESURGAM, as listed by `GET /pve-clusters`.")],
+    node: Annotated[PveNodeName, Path(description="PVE node the task runs on, as returned by the run call.")],
     upid: Annotated[str, Path(pattern=_UPID_PATTERN, description="The PVE task id (UPID).")],
     start: Annotated[
         int, Query(ge=0, description="Log lines to skip -- the previous call's `next_start` (0 on the first call).")

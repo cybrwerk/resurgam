@@ -13,8 +13,9 @@ while the VM runs from the backup.
 
 import uuid
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, Path, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api.api.v1.lab_agent import _require_lab_agent, _resolve_encryption_keyfile
@@ -62,7 +63,7 @@ def _instant_plan(db: Session, plan_id: uuid.UUID, user: AuthenticatedUser) -> R
 
 @router.post("/{plan_id}/instant-recovery/move", response_model=RestorePlanOut)
 def move_instant_recovery_to_storage(
-    plan_id: uuid.UUID,
+    plan_id: Annotated[uuid.UUID, Path(description="Restore plan ID of the Instant Recovery.")],
     body: InstantRecoveryMoveRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -101,7 +102,7 @@ def move_instant_recovery_to_storage(
 
 @router.post("/{plan_id}/instant-recovery/discard", response_model=RestorePlanOut)
 def discard_instant_recovery(
-    plan_id: uuid.UUID,
+    plan_id: Annotated[uuid.UUID, Path(description="Restore plan ID of the Instant Recovery.")],
     body: InstantRecoveryDiscardRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -172,7 +173,8 @@ def _plan_for_agent(db: Session, plan_id: uuid.UUID, cluster: PveCluster) -> Res
 
 @agent_router.get("/instant-recovery-jobs", response_model=list[InstantRecoveryAgentJobOut])
 def list_instant_recovery_jobs(
-    db: Session = Depends(get_db), authorization: str | None = Header(default=None)
+    db: Session = Depends(get_db),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> list[InstantRecoveryAgentJobOut]:
     """Instant Recovery work for the authenticated agent's cluster: starts to
     claim, running VMs to watch, finished moves to clean up, discards. A
@@ -210,10 +212,13 @@ def list_instant_recovery_jobs(
 
 @agent_router.post("/instant-recovery-jobs/{plan_id}/claim", response_model=InstantRecoveryClaimOut)
 def claim_instant_recovery_job(
-    plan_id: uuid.UUID,
+    plan_id: Annotated[
+        uuid.UUID,
+        Path(description="Restore plan ID of the Instant Recovery, from `GET /lab-agent/instant-recovery-jobs`."),
+    ],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> InstantRecoveryClaimOut:
     """`queued` -> `mapping` (row-locked: only one agent starts it). Returns
     everything the start needs, including the PBS encryption key if any."""
@@ -252,10 +257,13 @@ def claim_instant_recovery_job(
 
 @agent_router.post("/instant-recovery-jobs/{plan_id}/progress", status_code=204)
 def report_instant_recovery_progress(
-    plan_id: uuid.UUID,
+    plan_id: Annotated[
+        uuid.UUID,
+        Path(description="Restore plan ID of the Instant Recovery, from `GET /lab-agent/instant-recovery-jobs`."),
+    ],
     body: InstantRecoveryProgressRequest,
     db: Session = Depends(get_db),
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> None:
     """Records a resource the agent just created (mapping, overlay, imported
     volume, the VM itself), so a discard always knows what exists."""
@@ -279,10 +287,13 @@ def report_instant_recovery_progress(
 
 @agent_router.post("/instant-recovery-jobs/{plan_id}/status", status_code=204)
 def report_instant_recovery_status(
-    plan_id: uuid.UUID,
+    plan_id: Annotated[
+        uuid.UUID,
+        Path(description="Restore plan ID of the Instant Recovery, from `GET /lab-agent/instant-recovery-jobs`."),
+    ],
     body: InstantRecoveryStatusRequest,
     db: Session = Depends(get_db),
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> None:
     """The outcome of a start, finish or discard, or a lost mapping."""
     cluster = _require_lab_agent(db, authorization)
@@ -344,10 +355,13 @@ def report_instant_recovery_status(
 
 @agent_router.post("/instant-recovery-jobs/{plan_id}/heartbeat", status_code=204)
 def report_instant_recovery_heartbeat(
-    plan_id: uuid.UUID,
+    plan_id: Annotated[
+        uuid.UUID,
+        Path(description="Restore plan ID of the Instant Recovery, from `GET /lab-agent/instant-recovery-jobs`."),
+    ],
     body: InstantRecoveryHeartbeatRequest,
     db: Session = Depends(get_db),
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> None:
     """Overlay size and free overlay space while the VM runs from the backup --
     feeds the UI and the 80 % overlay-storage alarm."""

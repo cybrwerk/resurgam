@@ -1,7 +1,8 @@
 import uuid
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api.api.v1._connection_helpers import upstream_error
@@ -52,6 +53,8 @@ from resurgam_api.restore.identity import supports_identity_option
 from resurgam_api.schemas.restore import RestorePlanOut, RestorePlanRejectRequest
 
 router = APIRouter(prefix="/restore-plans", tags=["restore-plans"])
+
+_PLAN_ID = Path(description="Restore plan ID.")
 
 
 def _record_audit(
@@ -112,7 +115,7 @@ def _require_not_self_approval(plan: RestorePlan, user: AuthenticatedUser) -> No
 
 @router.post("/{plan_id}/approve", response_model=RestorePlanOut)
 def approve_restore_plan(
-    plan_id: uuid.UUID,
+    plan_id: Annotated[uuid.UUID, _PLAN_ID],
     request: Request,
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
@@ -148,7 +151,7 @@ def approve_restore_plan(
 
 @router.post("/{plan_id}/reject", response_model=RestorePlanOut)
 def reject_restore_plan(
-    plan_id: uuid.UUID,
+    plan_id: Annotated[uuid.UUID, _PLAN_ID],
     body: RestorePlanRejectRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -242,7 +245,7 @@ def _queue_instant_recovery(
 
 @router.post("/{plan_id}/execute", response_model=RestorePlanOut)
 def execute_restore_plan(
-    plan_id: uuid.UUID,
+    plan_id: Annotated[uuid.UUID, _PLAN_ID],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -362,7 +365,7 @@ def execute_restore_plan(
 
 @router.post("/{plan_id}/execution/abort", response_model=RestorePlanOut)
 def abort_restore_plan_execution(
-    plan_id: uuid.UUID,
+    plan_id: Annotated[uuid.UUID, _PLAN_ID],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -425,7 +428,7 @@ def abort_restore_plan_execution(
 
 @router.post("/{plan_id}/execution/poll", response_model=RestorePlanOut)
 def poll_restore_plan_execution(
-    plan_id: uuid.UUID,
+    plan_id: Annotated[uuid.UUID, _PLAN_ID],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),

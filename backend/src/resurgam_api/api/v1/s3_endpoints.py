@@ -3,8 +3,9 @@ and RESURGAM's audited mark of which of them stand on site."""
 
 import uuid
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api.auth.dependency import get_current_user, require_role
@@ -68,7 +69,9 @@ def list_s3_endpoints(
 
 @router.put("/{endpoint_id}/location", response_model=S3EndpointOut)
 def set_s3_endpoint_location(
-    endpoint_id: uuid.UUID,
+    endpoint_id: Annotated[
+        uuid.UUID, Path(description="S3 endpoint ID in RESURGAM, as listed by `GET /s3-endpoints`.")
+    ],
     body: S3EndpointLocationRequest,
     request: Request,
     db: Session = Depends(get_db),

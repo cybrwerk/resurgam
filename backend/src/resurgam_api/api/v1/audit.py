@@ -16,11 +16,26 @@ _require_platform_admin = require_role(RoleKey.PLATFORM_ADMIN)
 
 @router.get("", response_model=list[AuditEventOut])
 def list_audit_events(
-    action: str | None = Query(default=None),
-    target_type: str | None = Query(default=None),
-    actor_user_id: str | None = Query(default=None),
-    customer_id: uuid.UUID | None = Query(default=None),
-    limit: int = Query(default=500, ge=1, le=5000),
+    action: str | None = Query(
+        default=None, description="Only events with exactly this action key, e.g. `restore_plan_created`."
+    ),
+    target_type: str | None = Query(
+        default=None, description="Only events on this kind of object, e.g. `pbs_instance`."
+    ),
+    actor_user_id: str | None = Query(default=None, description="Only events performed by this user ID."),
+    customer_id: uuid.UUID | None = Query(
+        default=None,
+        description=(
+            "Only events attributed to this customer (restore and file access activity); events without "
+            "a customer are then left out."
+        ),
+    ),
+    limit: int = Query(
+        default=500,
+        ge=1,
+        le=5000,
+        description="Maximum number of events, newest first (1-5000, default 500). Filters apply before the limit.",
+    ),
     db: Session = Depends(get_db),
     _user=Depends(_require_platform_admin),
 ) -> list[AuditEventOut]:

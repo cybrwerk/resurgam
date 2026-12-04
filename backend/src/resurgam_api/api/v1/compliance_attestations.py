@@ -1,6 +1,7 @@
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api.api.v1.customers import get_customer_in_scope_or_404
@@ -89,7 +90,9 @@ def _list_history(db: Session, scope_type: str, scope_id: uuid.UUID) -> list[Com
 
 @router.get("/datastores/{datastore_id}/compliance-attestations", response_model=list[ComplianceAttestationOut])
 def list_datastore_compliance_attestations(
-    datastore_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
+    datastore_id: Annotated[uuid.UUID, Path(description="Datastore ID in RESURGAM, as listed by `GET /datastores`.")],
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(get_current_user),
 ) -> list[ComplianceAttestationOut]:
     """Full attestation history for this datastore, newest first --
     every row ever recorded, never just the current value, since the
@@ -103,7 +106,7 @@ def list_datastore_compliance_attestations(
 
 @router.post("/datastores/{datastore_id}/compliance-attestations", response_model=ComplianceAttestationOut)
 def create_datastore_compliance_attestation(
-    datastore_id: uuid.UUID,
+    datastore_id: Annotated[uuid.UUID, Path(description="Datastore ID in RESURGAM, as listed by `GET /datastores`.")],
     body: CreateComplianceAttestationRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -134,7 +137,9 @@ def create_datastore_compliance_attestation(
 
 @router.get("/customers/{customer_id}/compliance-attestations", response_model=list[ComplianceAttestationOut])
 def list_customer_compliance_attestations(
-    customer_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
+    customer_id: Annotated[uuid.UUID, Path(description="Customer ID.")],
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(get_current_user),
 ) -> list[ComplianceAttestationOut]:
     """Full attestation history for this customer (both `dimension`
     values mixed together, newest first) -- every row ever recorded,
@@ -149,7 +154,7 @@ def list_customer_compliance_attestations(
 
 @router.post("/customers/{customer_id}/compliance-attestations", response_model=ComplianceAttestationOut)
 def create_customer_compliance_attestation(
-    customer_id: uuid.UUID,
+    customer_id: Annotated[uuid.UUID, Path(description="Customer ID.")],
     body: CreateComplianceAttestationRequest,
     request: Request,
     db: Session = Depends(get_db),

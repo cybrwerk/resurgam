@@ -377,7 +377,10 @@ def _download_user(
         description="Download ticket from `POST /file-restore/jobs/{id}/download-ticket`; replaces the "
         "`Authorization` header for a plain browser navigation.",
     ),
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(
+        default=None,
+        description="`Bearer <session token>`; not needed when `ticket` is given. API tokens are not accepted here.",
+    ),
     settings: Settings = Depends(get_settings),
     db: Session = Depends(get_db),
 ) -> AuthenticatedUser:

@@ -1,6 +1,7 @@
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api.api.v1.customers import get_customer_in_scope_or_404
@@ -38,7 +39,9 @@ def _to_out(settings: CustomerNotificationSettings | None) -> NotificationSettin
 
 @router.get("/customers/{customer_id}/notification-settings", response_model=NotificationSettingsOut)
 def get_customer_notification_settings(
-    customer_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
+    customer_id: Annotated[uuid.UUID, Path(description="Customer ID.")],
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(get_current_user),
 ) -> NotificationSettingsOut:
     """Any caller who can see this customer may view its notification
     settings -- same visibility rule as the customer record itself.
@@ -52,7 +55,7 @@ def get_customer_notification_settings(
 
 @router.put("/customers/{customer_id}/notification-settings", response_model=NotificationSettingsOut)
 def update_customer_notification_settings(
-    customer_id: uuid.UUID,
+    customer_id: Annotated[uuid.UUID, Path(description="Customer ID.")],
     body: UpdateNotificationSettingsRequest,
     request: Request,
     db: Session = Depends(get_db),

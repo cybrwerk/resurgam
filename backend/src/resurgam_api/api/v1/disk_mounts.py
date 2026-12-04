@@ -11,8 +11,9 @@ returned once by `POST /disk-mounts` and never again.
 import ipaddress
 import uuid
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Path, Query, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api import encryption_keys
@@ -60,6 +61,8 @@ from resurgam_api.schemas.lab_setup import PveBridgeOut
 from resurgam_api.secrets.local_provider import LocalEncryptedSecretsProvider
 
 router = APIRouter(prefix="/disk-mounts", tags=["disk-mounts"])
+
+_MOUNT_ID = Path(description="Disk mount ID.")
 
 _require_platform_admin = require_role(RoleKey.PLATFORM_ADMIN)
 SMB_SHARE_NAME = "restore"
@@ -298,7 +301,7 @@ def list_disk_mount_placement(
 
 @router.get("/placement/{cluster_id}/nodes", response_model=list[str])
 def list_disk_mount_nodes(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, Path(description="PVE cluster ID in RESURGAM, as listed by `GET /pve-clusters`.")],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     user: AuthenticatedUser = Depends(get_current_user),
@@ -316,8 +319,10 @@ def list_disk_mount_nodes(
 
 @router.get("/placement/{cluster_id}/nodes/{node}/bridges", response_model=list[PveBridgeOut])
 def list_disk_mount_bridges(
-    cluster_id: uuid.UUID,
-    node: str,
+    cluster_id: Annotated[uuid.UUID, Path(description="PVE cluster ID in RESURGAM, as listed by `GET /pve-clusters`.")],
+    node: Annotated[
+        str, Path(description="PVE node name, as listed by `GET /disk-mounts/placement/{cluster_id}/nodes`.")
+    ],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     user: AuthenticatedUser = Depends(get_current_user),
@@ -338,7 +343,7 @@ def list_disk_mount_bridges(
 
 @router.put("/placement/{cluster_id}/helper-template", response_model=DiskMountPlacementOut)
 def set_disk_mount_helper_template(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, Path(description="PVE cluster ID in RESURGAM, as listed by `GET /pve-clusters`.")],
     body: HelperTemplateUpdateRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -404,7 +409,9 @@ def list_disk_mounts(
 
 @router.get("/{mount_id}", response_model=DiskMountOut)
 def get_disk_mount(
-    mount_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
+    mount_id: Annotated[uuid.UUID, _MOUNT_ID],
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(get_current_user),
 ) -> DiskMountOut:
     """One disk mount, incl. connection info once ready. Never the password."""
     return mount_out(db, _mount_or_404(db, mount_id, user))
@@ -544,7 +551,7 @@ def create_disk_mount(
 
 @router.post("/{mount_id}/approve", response_model=DiskMountOut)
 def approve_disk_mount(
-    mount_id: uuid.UUID,
+    mount_id: Annotated[uuid.UUID, _MOUNT_ID],
     request: Request,
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
@@ -572,7 +579,7 @@ def approve_disk_mount(
 
 @router.post("/{mount_id}/reject", response_model=DiskMountOut)
 def reject_disk_mount(
-    mount_id: uuid.UUID,
+    mount_id: Annotated[uuid.UUID, _MOUNT_ID],
     body: DiskMountRejectRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -637,7 +644,7 @@ def _require_not_requester(mount: DiskMount, user: AuthenticatedUser) -> None:
 
 @router.post("/{mount_id}/extend", response_model=DiskMountOut)
 def extend_disk_mount(
-    mount_id: uuid.UUID,
+    mount_id: Annotated[uuid.UUID, _MOUNT_ID],
     body: DiskMountExtendRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -672,7 +679,7 @@ def extend_disk_mount(
 
 @router.post("/{mount_id}/stop", response_model=DiskMountOut)
 def stop_disk_mount(
-    mount_id: uuid.UUID,
+    mount_id: Annotated[uuid.UUID, _MOUNT_ID],
     request: Request,
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
@@ -707,7 +714,7 @@ def stop_disk_mount(
 
 @router.post("/{mount_id}/force-finish", response_model=DiskMountOut)
 def force_finish_disk_mount(
-    mount_id: uuid.UUID,
+    mount_id: Annotated[uuid.UUID, _MOUNT_ID],
     request: Request,
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(_require_platform_admin),

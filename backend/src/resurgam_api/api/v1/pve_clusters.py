@@ -1,7 +1,8 @@
 import uuid
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Path, Query, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api.api.v1._connection_helpers import (
@@ -79,6 +80,9 @@ from resurgam_api.schemas.pve import (
 from resurgam_api.secrets.local_provider import LocalEncryptedSecretsProvider
 
 router = APIRouter(prefix="/pve-clusters", tags=["pve-clusters"])
+
+_CLUSTER_ID = Path(description="PVE cluster ID in RESURGAM, as listed by `GET /pve-clusters`.")
+_BACKUP_JOB_ID = Path(description="PVE backup (vzdump) job ID, e.g. `backup-1a2b3c4d-5e6f`.")
 
 _require_platform_admin = require_role(RoleKey.PLATFORM_ADMIN)
 
@@ -353,7 +357,7 @@ def _get_cluster_or_404(db: Session, cluster_id: uuid.UUID) -> PveCluster:
 
 @router.get("/{cluster_id}", response_model=PveClusterOut)
 def get_pve_cluster(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -364,7 +368,7 @@ def get_pve_cluster(
 
 @router.patch("/{cluster_id}", response_model=PveClusterOut)
 def update_pve_cluster(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     body: PveClusterUpdateRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -536,7 +540,7 @@ def update_pve_cluster(
 
 @router.post("/{cluster_id}/test-connection", response_model=TestConnectionResponse)
 def test_pve_cluster_connection(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -584,7 +588,7 @@ def _cluster_trust_and_token(db: Session, settings: Settings, cluster: PveCluste
 
 @router.get("/{cluster_id}/nodes", response_model=list[PveNodeOut])
 def list_pve_cluster_nodes(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -602,8 +606,8 @@ def list_pve_cluster_nodes(
 
 @router.get("/{cluster_id}/nodes/{node}/storages", response_model=list[PveStorageOut])
 def list_pve_cluster_node_storages(
-    cluster_id: uuid.UUID,
-    node: str,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
+    node: Annotated[str, Path(description="PVE node name.")],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -623,7 +627,7 @@ def list_pve_cluster_node_storages(
 
 @router.get("/{cluster_id}/guests", response_model=list[PveGuestOut])
 def list_pve_cluster_guests(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -641,7 +645,7 @@ def list_pve_cluster_guests(
 
 @router.get("/{cluster_id}/pools", response_model=list[PvePoolOut])
 def list_pve_cluster_pools(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -661,8 +665,8 @@ def list_pve_cluster_pools(
 
 @router.get("/{cluster_id}/vmid-check", response_model=PveVmidCheckOut)
 def check_pve_cluster_vmid(
-    cluster_id: uuid.UUID,
-    vmid: int = Query(..., gt=0),
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
+    vmid: int = Query(..., gt=0, description="VMID to check."),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -682,7 +686,7 @@ def check_pve_cluster_vmid(
 
 @router.get("/{cluster_id}/backup-jobs", response_model=list[VzdumpJobOut])
 def list_pve_cluster_backup_jobs(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -800,8 +804,8 @@ def _set_backup_job_enabled(
 
 @router.post("/{cluster_id}/backup-jobs/{job_id}/enable", response_model=VzdumpJobOut)
 def enable_pve_cluster_backup_job(
-    cluster_id: uuid.UUID,
-    job_id: str,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
+    job_id: Annotated[str, _BACKUP_JOB_ID],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -814,8 +818,8 @@ def enable_pve_cluster_backup_job(
 
 @router.post("/{cluster_id}/backup-jobs/{job_id}/disable", response_model=VzdumpJobOut)
 def disable_pve_cluster_backup_job(
-    cluster_id: uuid.UUID,
-    job_id: str,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
+    job_id: Annotated[str, _BACKUP_JOB_ID],
     request: Request,
     body: DisableBackupJobRequest | None = None,
     db: Session = Depends(get_db),
@@ -833,8 +837,8 @@ def disable_pve_cluster_backup_job(
 
 @router.put("/{cluster_id}/backup-jobs/{job_id}/reenable-schedule", response_model=VzdumpJobOut)
 def set_pve_cluster_backup_job_reenable_schedule(
-    cluster_id: uuid.UUID,
-    job_id: str,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
+    job_id: Annotated[str, _BACKUP_JOB_ID],
     body: BackupJobReenableScheduleRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -869,8 +873,8 @@ def set_pve_cluster_backup_job_reenable_schedule(
 
 @router.delete("/{cluster_id}/backup-jobs/{job_id}/reenable-schedule", status_code=204)
 def cancel_pve_cluster_backup_job_reenable_schedule(
-    cluster_id: uuid.UUID,
-    job_id: str,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
+    job_id: Annotated[str, _BACKUP_JOB_ID],
     request: Request,
     db: Session = Depends(get_db),
     user=Depends(_require_platform_admin),
@@ -899,7 +903,7 @@ def cancel_pve_cluster_backup_job_reenable_schedule(
 
 @router.get("/{cluster_id}/backup-jobs/capabilities", response_model=PveCapabilitiesOut)
 def get_pve_cluster_backup_job_capabilities(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -931,8 +935,8 @@ def get_pve_cluster_backup_job_capabilities(
 
 @router.get("/{cluster_id}/backup-jobs/{job_id}", response_model=VzdumpJobOut)
 def get_pve_cluster_backup_job(
-    cluster_id: uuid.UUID,
-    job_id: str,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
+    job_id: Annotated[str, _BACKUP_JOB_ID],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -952,7 +956,7 @@ def get_pve_cluster_backup_job(
 
 @router.post("/{cluster_id}/backup-jobs", response_model=VzdumpJobOut)
 def create_pve_cluster_backup_job(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     body: VzdumpJobCreateRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -999,8 +1003,8 @@ def create_pve_cluster_backup_job(
 
 @router.put("/{cluster_id}/backup-jobs/{job_id}", response_model=VzdumpJobOut)
 def update_pve_cluster_backup_job(
-    cluster_id: uuid.UUID,
-    job_id: str,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
+    job_id: Annotated[str, _BACKUP_JOB_ID],
     body: VzdumpJobUpdateRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -1054,8 +1058,8 @@ def update_pve_cluster_backup_job(
 
 @router.delete("/{cluster_id}/backup-jobs/{job_id}", status_code=204)
 def delete_pve_cluster_backup_job(
-    cluster_id: uuid.UUID,
-    job_id: str,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
+    job_id: Annotated[str, _BACKUP_JOB_ID],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -1104,8 +1108,8 @@ def _get_backup_job_or_404(
 
 @router.post("/{cluster_id}/backup-jobs/{job_id}/assign-customer", response_model=VzdumpJobOut)
 def assign_backup_job_customer(
-    cluster_id: uuid.UUID,
-    job_id: str,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
+    job_id: Annotated[str, _BACKUP_JOB_ID],
     body: AssignBackupJobCustomerRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -1147,8 +1151,8 @@ def assign_backup_job_customer(
 
 @router.post("/{cluster_id}/backup-jobs/{job_id}/unassign-customer", response_model=VzdumpJobOut)
 def unassign_backup_job_customer(
-    cluster_id: uuid.UUID,
-    job_id: str,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
+    job_id: Annotated[str, _BACKUP_JOB_ID],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -1180,7 +1184,10 @@ def unassign_backup_job_customer(
 
 @router.post("/{cluster_id}/lab-agent-token", response_model=LabAgentTokenOut)
 def generate_lab_agent_token(
-    cluster_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(_require_platform_admin),
 ) -> LabAgentTokenOut:
     """Generates (or rotates) this cluster's `resurgam-lab-agent` bearer
     token (ADR 0019) -- shown here exactly once; only its bcrypt hash is
@@ -1200,7 +1207,7 @@ def generate_lab_agent_token(
 
 @router.post("/{cluster_id}/disable", response_model=PveClusterOut)
 def disable_pve_cluster(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -1220,7 +1227,7 @@ def disable_pve_cluster(
 
 @router.post("/{cluster_id}/enable", response_model=PveClusterOut)
 def enable_pve_cluster(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -1237,7 +1244,7 @@ def enable_pve_cluster(
 
 @router.delete("/{cluster_id}", status_code=204)
 def delete_pve_cluster(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),

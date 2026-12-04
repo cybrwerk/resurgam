@@ -1,6 +1,7 @@
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api import encryption_keys
@@ -21,6 +22,8 @@ from resurgam_api.schemas.datastore import AssignCustomerRequest, DatastoreOut, 
 from resurgam_api.secrets.local_provider import LocalEncryptedSecretsProvider
 
 router = APIRouter(prefix="/datastores", tags=["datastores"])
+
+_DATASTORE_ID = Path(description="Datastore ID in RESURGAM, as listed by `GET /datastores`.")
 
 _require_platform_admin = require_role(RoleKey.PLATFORM_ADMIN)
 
@@ -135,7 +138,9 @@ def list_datastores_endpoint(
 
 @router.get("/{datastore_id}", response_model=DatastoreOut)
 def get_datastore(
-    datastore_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
+    datastore_id: Annotated[uuid.UUID, _DATASTORE_ID],
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(get_current_user),
 ) -> DatastoreOut:
     """One imported datastore with its customer assignment. Any authenticated user with access to its customer (404
     otherwise).
@@ -145,7 +150,7 @@ def get_datastore(
 
 @router.post("/{datastore_id}/assign-customer", response_model=DatastoreOut)
 def assign_customer(
-    datastore_id: uuid.UUID,
+    datastore_id: Annotated[uuid.UUID, _DATASTORE_ID],
     body: AssignCustomerRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -183,7 +188,10 @@ def assign_customer(
 
 @router.post("/{datastore_id}/unassign-customer", response_model=DatastoreOut)
 def unassign_customer(
-    datastore_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
+    datastore_id: Annotated[uuid.UUID, _DATASTORE_ID],
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(_require_platform_admin),
 ) -> DatastoreOut:
     """Removes the datastore's customer assignment (no-op if there is none). Groups without their own customer
     override then belong to no customer. Requires `platform_admin`; audited as `datastore_customer_unassigned`.
@@ -205,7 +213,10 @@ def unassign_customer(
 
 @router.delete("/{datastore_id}", status_code=204)
 def delete_datastore(
-    datastore_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
+    datastore_id: Annotated[uuid.UUID, _DATASTORE_ID],
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(_require_platform_admin),
 ) -> None:
     """Removes the datastore from RESURGAM, together with its backup groups, snapshots, usage history and customer
     assignment. The datastore and its backups on PBS are not touched; it can be imported again later. Requires
@@ -222,7 +233,7 @@ def delete_datastore(
 
 @router.post("/{datastore_id}/encryption-key", response_model=DatastoreOut, deprecated=True)
 def set_datastore_encryption_key(
-    datastore_id: uuid.UUID,
+    datastore_id: Annotated[uuid.UUID, _DATASTORE_ID],
     body: SetDatastoreEncryptionKeyRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -277,7 +288,7 @@ def set_datastore_encryption_key(
 
 @router.delete("/{datastore_id}/encryption-key", response_model=DatastoreOut, deprecated=True)
 def delete_datastore_encryption_key(
-    datastore_id: uuid.UUID,
+    datastore_id: Annotated[uuid.UUID, _DATASTORE_ID],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),

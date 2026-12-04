@@ -1,7 +1,8 @@
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Path, Query, Request
 from sqlalchemy import case, exists
 from sqlalchemy.orm import Session
 
@@ -36,6 +37,8 @@ from resurgam_api.schemas.file_index import (
 )
 
 router = APIRouter(tags=["file-index"])
+
+_CUSTOMER_ID = Path(description="Customer ID.")
 
 _require_platform_admin = require_role(RoleKey.PLATFORM_ADMIN)
 
@@ -202,8 +205,10 @@ def _build_file_index_job(
     status_code=201,
 )
 def create_file_index_job(
-    group_id: uuid.UUID,
-    snapshot_id: uuid.UUID,
+    group_id: Annotated[uuid.UUID, Path(description="Backup group (workload) ID.")],
+    snapshot_id: Annotated[
+        uuid.UUID, Path(description="Snapshot ID in RESURGAM; must belong to the backup group in the path.")
+    ],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -260,7 +265,7 @@ def create_file_index_job(
 
 @router.post("/backup-groups/{group_id}/index-jobs/bulk", response_model=BulkFileIndexJobResult, status_code=201)
 def create_bulk_file_index_jobs(
-    group_id: uuid.UUID,
+    group_id: Annotated[uuid.UUID, Path(description="Backup group (workload) ID.")],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -370,7 +375,9 @@ def _attach_workload_labels(db: Session, jobs: list[FileIndexJob]) -> list[FileI
 
 @router.get("/file-index/jobs/{job_id}", response_model=FileIndexJobOut)
 def get_file_index_job(
-    job_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
+    job_id: Annotated[uuid.UUID, Path(description="File index job ID.")],
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(get_current_user),
 ) -> FileIndexJobOut:
     """One File Index job with its status, progress and errors. Needs `restore_operator` for the job's customer, or
     `platform_admin` (404 otherwise).
@@ -382,11 +389,18 @@ def get_file_index_job(
 
 @router.get("/file-index/jobs", response_model=list[FileIndexJobOut])
 def list_file_index_jobs(
-    backup_group_id: uuid.UUID | None = Query(default=None),
-    backup_snapshot_id: uuid.UUID | None = Query(default=None),
-    status: str | None = Query(default=None),
-    trigger: str | None = Query(default=None),
-    limit: int = Query(default=100, ge=1, le=1000),
+    backup_group_id: uuid.UUID | None = Query(default=None, description="Only jobs for this backup group."),
+    backup_snapshot_id: uuid.UUID | None = Query(default=None, description="Only jobs for this snapshot."),
+    status: str | None = Query(
+        default=None,
+        description="Only jobs in this status: `pending`, `running`, `paused`, `completed`, `failed` or `cancelled`.",
+    ),
+    trigger: str | None = Query(
+        default=None, description="Only jobs started this way: `manual`, `bulk`, `scheduled` or `guest_exec_hook`."
+    ),
+    limit: int = Query(
+        default=100, ge=1, le=1000, description="Maximum number of jobs, newest first (1-1000, default 100)."
+    ),
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> list[FileIndexJobOut]:
@@ -413,7 +427,7 @@ def list_file_index_jobs(
 
 @router.post("/file-index/jobs/{job_id}/cancel", response_model=FileIndexJobOut)
 def cancel_file_index_job(
-    job_id: uuid.UUID,
+    job_id: Annotated[uuid.UUID, Path(description="File index job ID.")],
     request: Request,
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
@@ -457,15 +471,21 @@ def _require_customer_search_access(user: AuthenticatedUser, customer_id: uuid.U
 
 @router.get("/file-index/search", response_model=FileIndexSearchResponse)
 def search_file_index(
-    customer_id: uuid.UUID = Query(...),
-    backup_group_id: uuid.UUID | None = Query(default=None),
-    backup_snapshot_id: uuid.UUID | None = Query(default=None),
-    path: str | None = Query(default=None),
-    filename: str | None = Query(default=None),
+    customer_id: uuid.UUID = Query(..., description="Customer whose File Index to search."),
+    backup_group_id: uuid.UUID | None = Query(default=None, description="Only entries of this backup group."),
+    backup_snapshot_id: uuid.UUID | None = Query(default=None, description="Only entries of this snapshot."),
+    path: str | None = Query(
+        default=None, description="Only entries whose path starts with this text (case-insensitive)."
+    ),
+    filename: str | None = Query(
+        default=None, description="Only entries whose name contains this text (case-insensitive)."
+    ),
     # Exposed as ?type= (unchanged API); renamed in Python so it doesn't shadow the builtin.
-    entry_type: str | None = Query(default=None, alias="type"),
-    limit: int = Query(default=100, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    entry_type: str | None = Query(
+        default=None, alias="type", description="Only entries of this type: `file`, `directory`, `symlink` or `other`."
+    ),
+    limit: int = Query(default=100, ge=1, le=500, description="Page size (1-500, default 100)."),
+    offset: int = Query(default=0, ge=0, description="Number of results to skip, for paging (default 0)."),
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> FileIndexSearchResponse:
@@ -540,9 +560,9 @@ def _directory_prefix(path: str) -> str:
 
 @router.get("/file-index/browse", response_model=list[FileIndexEntryOut])
 def browse_file_index(
-    backup_group_id: uuid.UUID = Query(...),
-    backup_snapshot_id: uuid.UUID = Query(...),
-    path: str = Query(default="/"),
+    backup_group_id: uuid.UUID = Query(..., description="Backup group of the snapshot."),
+    backup_snapshot_id: uuid.UUID = Query(..., description="Snapshot to browse; it must belong to that group."),
+    path: str = Query(default="/", description="Directory to list, without trailing slash; `/` = root."),
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> list[FileIndexEntryOut]:
@@ -576,7 +596,7 @@ def browse_file_index(
 
 @router.get("/file-index/snapshot-status", response_model=SnapshotIndexStatusOut)
 def get_group_snapshot_index_status(
-    backup_group_id: uuid.UUID = Query(...),
+    backup_group_id: uuid.UUID = Query(..., description="Backup group whose snapshots to check."),
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> SnapshotIndexStatusOut:
@@ -612,7 +632,9 @@ def get_group_snapshot_index_status(
 
 @router.get("/customers/{customer_id}/file-index-settings", response_model=CustomerFileIndexSettingsOut)
 def get_customer_file_index_settings(
-    customer_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
+    customer_id: Annotated[uuid.UUID, _CUSTOMER_ID],
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(get_current_user),
 ) -> CustomerFileIndexSettingsOut:
     """The customer's File Indexing settings (on/off, retention, schedule, time window, guest-exec defaults). 404 if
     File Indexing was never configured for this customer. Any authenticated user with a role for the customer.
@@ -636,7 +658,7 @@ def _compute_next_scheduled_run_at(schedule_enabled: bool, interval_hours: int |
     "/customers/{customer_id}/file-index-settings", response_model=CustomerFileIndexSettingsOut, status_code=201
 )
 def create_customer_file_index_settings(
-    customer_id: uuid.UUID,
+    customer_id: Annotated[uuid.UUID, _CUSTOMER_ID],
     body: CustomerFileIndexSettingsCreateRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -685,7 +707,7 @@ def create_customer_file_index_settings(
 
 @router.patch("/customers/{customer_id}/file-index-settings", response_model=CustomerFileIndexSettingsOut)
 def update_customer_file_index_settings(
-    customer_id: uuid.UUID,
+    customer_id: Annotated[uuid.UUID, _CUSTOMER_ID],
     body: CustomerFileIndexSettingsUpdateRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -751,7 +773,7 @@ def update_customer_file_index_settings(
 
 @router.delete("/customers/{customer_id}/file-index-settings", status_code=204)
 def delete_customer_file_index_settings(
-    customer_id: uuid.UUID,
+    customer_id: Annotated[uuid.UUID, _CUSTOMER_ID],
     request: Request,
     db: Session = Depends(get_db),
     user=Depends(_require_platform_admin),

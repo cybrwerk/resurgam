@@ -7,8 +7,9 @@ lookup, credential and audit helpers.
 """
 
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Path, Query, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api.api.v1._connection_helpers import upstream_error
@@ -60,6 +61,8 @@ from resurgam_api.schemas.lab_setup import (
 from resurgam_api.version import running_version
 
 router = APIRouter(prefix="/pve-clusters", tags=["pve-clusters"])
+
+_CLUSTER_ID = Path(description="PVE cluster ID in RESURGAM, as listed by `GET /pve-clusters`.")
 
 # Served by `api/v1/pve_lab_provisioning.py` (path relative to /api/v1).
 DOWNLOADS_PATH = "/pve-clusters/lab-setup/downloads"
@@ -117,7 +120,7 @@ def _readiness_out(cluster: PveCluster, result: ReadinessResult) -> LabReadiness
 
 @router.get("/{cluster_id}/lab-readiness", response_model=LabReadinessOut)
 def get_lab_readiness(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     nodes: list[str] | None = _NODES_QUERY,
     overlay_storage_id: str = _OVERLAY_QUERY,
     db: Session = Depends(get_db),
@@ -147,7 +150,7 @@ def get_lab_readiness(
 
 @router.get("/{cluster_id}/sdn-zones", response_model=list[PveSdnZoneOut])
 def list_pve_cluster_sdn_zones(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -170,8 +173,8 @@ def list_pve_cluster_sdn_zones(
 
 @router.get("/{cluster_id}/nodes/{node}/bridges", response_model=list[PveBridgeOut])
 def list_pve_cluster_node_bridges(
-    cluster_id: uuid.UUID,
-    node: str,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
+    node: Annotated[str, Path(description="PVE node name.")],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -191,7 +194,7 @@ def list_pve_cluster_node_bridges(
 
 @router.get("/{cluster_id}/storage-config", response_model=list[PveStorageConfigOut])
 def list_pve_cluster_storage_config(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     content: str | None = Query(
         default=None,
         description="Only storages whose content types include this one (e.g. `snippets`, `images`).",
@@ -237,7 +240,7 @@ def list_pve_cluster_storage_config(
 
 @router.get("/{cluster_id}/templates", response_model=list[PveTemplateOut])
 def list_pve_cluster_templates(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -284,7 +287,7 @@ def _recheck(
 
 @router.post("/{cluster_id}/lab-setup/overlay-storage", response_model=LabSetupFixOut)
 def create_lab_overlay_storage(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     body: CreateOverlayStorageRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -365,7 +368,7 @@ def create_lab_overlay_storage(
 
 @router.post("/{cluster_id}/lab-setup/storage-content", response_model=LabSetupFixOut)
 def add_lab_storage_content(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     body: AddStorageContentRequest,
     request: Request,
     nodes: list[str] | None = _NODES_QUERY,
@@ -454,7 +457,7 @@ def add_lab_storage_content(
 
 @router.get("/{cluster_id}/lab-setup/agent-install", response_model=LabAgentInstallOut)
 def get_lab_agent_install(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     overlay_storage_id: str = _OVERLAY_QUERY,
     overlay_dir: str = Query(
         default=DEFAULT_OVERLAY_DIR,

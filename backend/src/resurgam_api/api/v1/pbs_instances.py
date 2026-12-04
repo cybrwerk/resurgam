@@ -1,8 +1,9 @@
 import logging
 import uuid
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api.api.v1._connection_helpers import (
@@ -68,6 +69,9 @@ from resurgam_api.schemas.pbs_task_log import TaskLogLineOut, TaskLogOut
 from resurgam_api.secrets.local_provider import LocalEncryptedSecretsProvider
 
 router = APIRouter(prefix="/pbs-instances", tags=["pbs-instances"])
+
+_INSTANCE_ID = Path(description="PBS instance ID in RESURGAM, as listed by `GET /pbs-instances`.")
+_DATASTORE_NAME = Path(description="PBS datastore name.")
 logger = logging.getLogger("resurgam_api.pbs_instances")
 
 _require_platform_admin = require_role(RoleKey.PLATFORM_ADMIN)
@@ -249,7 +253,7 @@ def _get_instance_or_404(db: Session, instance_id: uuid.UUID) -> PbsInstance:
 
 @router.get("/{instance_id}", response_model=PbsInstanceOut)
 def get_pbs_instance(
-    instance_id: uuid.UUID,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -260,7 +264,7 @@ def get_pbs_instance(
 
 @router.patch("/{instance_id}", response_model=PbsInstanceOut)
 def update_pbs_instance(
-    instance_id: uuid.UUID,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
     body: PbsInstanceUpdateRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -351,7 +355,7 @@ def update_pbs_instance(
 
 @router.post("/{instance_id}/test-connection", response_model=TestConnectionResponse)
 def test_pbs_instance_connection(
-    instance_id: uuid.UUID,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -389,7 +393,7 @@ def test_pbs_instance_connection(
 
 @router.post("/{instance_id}/sync", response_model=PbsInstanceSyncOut)
 def sync_pbs_instance_endpoint(
-    instance_id: uuid.UUID,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -470,7 +474,7 @@ def sync_pbs_instance_endpoint(
 
 @router.get("/{instance_id}/available-datastores", response_model=list[RemoteDatastoreOut])
 def list_available_datastores(
-    instance_id: uuid.UUID,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -510,8 +514,8 @@ def _instance_trust_and_token(db: Session, settings: Settings, instance: PbsInst
 
 @router.get("/{instance_id}/datastores/{name}/maintenance-mode", response_model=DatastoreMaintenanceModeOut)
 def get_datastore_maintenance_mode_endpoint(
-    instance_id: uuid.UUID,
-    name: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    name: Annotated[str, _DATASTORE_NAME],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -532,8 +536,8 @@ def get_datastore_maintenance_mode_endpoint(
 
 @router.put("/{instance_id}/datastores/{name}/maintenance-mode", response_model=DatastoreMaintenanceModeOut)
 def set_datastore_maintenance_mode_endpoint(
-    instance_id: uuid.UUID,
-    name: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    name: Annotated[str, _DATASTORE_NAME],
     body: SetDatastoreMaintenanceModeRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -611,8 +615,8 @@ def set_datastore_maintenance_mode_endpoint(
 
 @router.get("/{instance_id}/datastores/{name}/gc-schedule", response_model=DatastoreGcScheduleOut)
 def get_datastore_gc_schedule_endpoint(
-    instance_id: uuid.UUID,
-    name: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    name: Annotated[str, _DATASTORE_NAME],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -633,8 +637,8 @@ def get_datastore_gc_schedule_endpoint(
 
 @router.put("/{instance_id}/datastores/{name}/gc-schedule", response_model=DatastoreGcScheduleOut)
 def set_datastore_gc_schedule_endpoint(
-    instance_id: uuid.UUID,
-    name: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    name: Annotated[str, _DATASTORE_NAME],
     body: SetDatastoreGcScheduleRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -673,8 +677,8 @@ def set_datastore_gc_schedule_endpoint(
 
 @router.get("/{instance_id}/tasks/{upid}/log", response_model=TaskLogOut)
 def get_pbs_task_log(
-    instance_id: uuid.UUID,
-    upid: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    upid: Annotated[str, Path(description="PBS task ID (UPID), as in the task list.")],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -707,7 +711,7 @@ def get_pbs_task_log(
 
 @router.post("/{instance_id}/datastores", response_model=DatastoreOut)
 def import_datastore(
-    instance_id: uuid.UUID,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
     body: ImportDatastoreRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -765,7 +769,7 @@ def import_datastore(
 
 @router.post("/{instance_id}/disable", response_model=PbsInstanceOut)
 def disable_pbs_instance(
-    instance_id: uuid.UUID,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -784,7 +788,7 @@ def disable_pbs_instance(
 
 @router.post("/{instance_id}/enable", response_model=PbsInstanceOut)
 def enable_pbs_instance(
-    instance_id: uuid.UUID,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -803,7 +807,7 @@ def enable_pbs_instance(
 
 @router.delete("/{instance_id}", status_code=204)
 def delete_pbs_instance(
-    instance_id: uuid.UUID,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),

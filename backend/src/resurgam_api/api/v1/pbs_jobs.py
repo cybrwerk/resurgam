@@ -27,8 +27,9 @@ text to the operator directly, same discipline as the PVE side.
 """
 
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api.auth.dependency import require_role
@@ -85,6 +86,9 @@ from resurgam_api.schemas.pbs import (
 from resurgam_api.secrets.local_provider import LocalEncryptedSecretsProvider
 
 router = APIRouter(prefix="/pbs-instances", tags=["pbs-jobs"])
+
+_INSTANCE_ID = Path(description="PBS instance ID in RESURGAM, as listed by `GET /pbs-instances`.")
+_DATASTORE_NAME = Path(description="PBS datastore name.")
 
 _require_platform_admin = require_role(RoleKey.PLATFORM_ADMIN)
 
@@ -215,7 +219,7 @@ def _get_capabilities(
 
 @router.get("/{instance_id}/prune-jobs/capabilities", response_model=PbsCapabilitiesOut)
 def get_prune_job_capabilities(
-    instance_id: uuid.UUID,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -238,7 +242,7 @@ def get_prune_job_capabilities(
 
 @router.get("/{instance_id}/gc-schedule/capabilities", response_model=PbsCapabilitiesOut)
 def get_gc_schedule_capabilities(
-    instance_id: uuid.UUID,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -255,8 +259,8 @@ def get_gc_schedule_capabilities(
 
 @router.get("/{instance_id}/datastores/{name}/prune-jobs", response_model=list[PruneJobOut])
 def list_datastore_prune_jobs(
-    instance_id: uuid.UUID,
-    name: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    name: Annotated[str, _DATASTORE_NAME],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -278,8 +282,8 @@ def list_datastore_prune_jobs(
 
 @router.get("/{instance_id}/prune-jobs/{job_id}", response_model=PruneJobOut)
 def get_pbs_prune_job(
-    instance_id: uuid.UUID,
-    job_id: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    job_id: Annotated[str, Path(description="PBS prune job ID.")],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -297,8 +301,8 @@ def get_pbs_prune_job(
 
 @router.post("/{instance_id}/datastores/{name}/prune-jobs", response_model=PruneJobOut)
 def create_datastore_prune_job(
-    instance_id: uuid.UUID,
-    name: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    name: Annotated[str, _DATASTORE_NAME],
     body: PruneJobCreateRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -337,8 +341,8 @@ def create_datastore_prune_job(
 
 @router.put("/{instance_id}/prune-jobs/{job_id}", response_model=PruneJobOut)
 def update_pbs_prune_job(
-    instance_id: uuid.UUID,
-    job_id: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    job_id: Annotated[str, Path(description="PBS prune job ID.")],
     body: PruneJobUpdateRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -408,8 +412,8 @@ def update_pbs_prune_job(
 
 @router.delete("/{instance_id}/prune-jobs/{job_id}", status_code=204)
 def delete_pbs_prune_job(
-    instance_id: uuid.UUID,
-    job_id: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    job_id: Annotated[str, Path(description="PBS prune job ID.")],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -443,7 +447,7 @@ def delete_pbs_prune_job(
 
 @router.get("/{instance_id}/verify-jobs/capabilities", response_model=PbsCapabilitiesOut)
 def get_verify_job_capabilities(
-    instance_id: uuid.UUID,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -458,8 +462,8 @@ def get_verify_job_capabilities(
 
 @router.get("/{instance_id}/datastores/{name}/verify-jobs", response_model=list[VerifyJobOut])
 def list_datastore_verify_jobs(
-    instance_id: uuid.UUID,
-    name: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    name: Annotated[str, _DATASTORE_NAME],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -479,8 +483,8 @@ def list_datastore_verify_jobs(
 
 @router.get("/{instance_id}/verify-jobs/{job_id}", response_model=VerifyJobOut)
 def get_pbs_verify_job(
-    instance_id: uuid.UUID,
-    job_id: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    job_id: Annotated[str, Path(description="PBS verify job ID.")],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -498,8 +502,8 @@ def get_pbs_verify_job(
 
 @router.post("/{instance_id}/datastores/{name}/verify-jobs", response_model=VerifyJobOut)
 def create_datastore_verify_job(
-    instance_id: uuid.UUID,
-    name: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    name: Annotated[str, _DATASTORE_NAME],
     body: VerifyJobCreateRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -541,8 +545,8 @@ def create_datastore_verify_job(
 
 @router.put("/{instance_id}/verify-jobs/{job_id}", response_model=VerifyJobOut)
 def update_pbs_verify_job(
-    instance_id: uuid.UUID,
-    job_id: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    job_id: Annotated[str, Path(description="PBS verify job ID.")],
     body: VerifyJobUpdateRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -606,8 +610,8 @@ def update_pbs_verify_job(
 
 @router.delete("/{instance_id}/verify-jobs/{job_id}", status_code=204)
 def delete_pbs_verify_job(
-    instance_id: uuid.UUID,
-    job_id: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    job_id: Annotated[str, Path(description="PBS verify job ID.")],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -649,7 +653,7 @@ def delete_pbs_verify_job(
 
 @router.get("/{instance_id}/remotes/capabilities", response_model=PbsCapabilitiesOut)
 def get_remote_capabilities(
-    instance_id: uuid.UUID,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -664,7 +668,7 @@ def get_remote_capabilities(
 
 @router.get("/{instance_id}/remotes", response_model=list[RemoteOut])
 def list_pbs_remotes(
-    instance_id: uuid.UUID,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -684,7 +688,7 @@ def list_pbs_remotes(
 
 @router.post("/{instance_id}/remotes", response_model=RemoteOut)
 def create_pbs_remote(
-    instance_id: uuid.UUID,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
     body: RemoteCreateRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -734,8 +738,8 @@ def create_pbs_remote(
 
 @router.put("/{instance_id}/remotes/{name}", response_model=RemoteOut)
 def update_pbs_remote(
-    instance_id: uuid.UUID,
-    name: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    name: Annotated[str, Path(description="PBS remote name.")],
     body: RemoteUpdateRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -794,8 +798,8 @@ def update_pbs_remote(
 
 @router.delete("/{instance_id}/remotes/{name}", status_code=204)
 def delete_pbs_remote(
-    instance_id: uuid.UUID,
-    name: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    name: Annotated[str, Path(description="PBS remote name.")],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -840,7 +844,7 @@ def delete_pbs_remote(
 
 @router.get("/{instance_id}/sync-jobs/capabilities", response_model=PbsCapabilitiesOut)
 def get_sync_job_capabilities(
-    instance_id: uuid.UUID,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -857,8 +861,8 @@ def get_sync_job_capabilities(
 
 @router.get("/{instance_id}/datastores/{name}/sync-jobs", response_model=list[SyncJobOut])
 def list_datastore_sync_jobs(
-    instance_id: uuid.UUID,
-    name: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    name: Annotated[str, _DATASTORE_NAME],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -878,8 +882,8 @@ def list_datastore_sync_jobs(
 
 @router.get("/{instance_id}/sync-jobs/{job_id}", response_model=SyncJobOut)
 def get_pbs_sync_job(
-    instance_id: uuid.UUID,
-    job_id: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    job_id: Annotated[str, Path(description="PBS sync job ID.")],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -895,8 +899,8 @@ def get_pbs_sync_job(
 
 @router.post("/{instance_id}/datastores/{name}/sync-jobs", response_model=SyncJobOut)
 def create_datastore_sync_job(
-    instance_id: uuid.UUID,
-    name: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    name: Annotated[str, _DATASTORE_NAME],
     body: SyncJobCreateRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -937,8 +941,8 @@ def create_datastore_sync_job(
 
 @router.put("/{instance_id}/sync-jobs/{job_id}", response_model=SyncJobOut)
 def update_pbs_sync_job(
-    instance_id: uuid.UUID,
-    job_id: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    job_id: Annotated[str, Path(description="PBS sync job ID.")],
     body: SyncJobUpdateRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -1004,8 +1008,8 @@ def update_pbs_sync_job(
 
 @router.delete("/{instance_id}/sync-jobs/{job_id}", status_code=204)
 def delete_pbs_sync_job(
-    instance_id: uuid.UUID,
-    job_id: str,
+    instance_id: Annotated[uuid.UUID, _INSTANCE_ID],
+    job_id: Annotated[str, Path(description="PBS sync job ID.")],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),

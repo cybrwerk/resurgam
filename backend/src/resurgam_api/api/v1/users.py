@@ -1,6 +1,7 @@
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api.auth.dependency import require_role
@@ -27,6 +28,8 @@ from resurgam_api.schemas.user import (
 from resurgam_api.secrets.local_provider import LocalEncryptedSecretsProvider
 
 router = APIRouter(prefix="/users", tags=["users"])
+
+_USER_ID = Path(description="User ID, as listed by `GET /users`.")
 policy_router = APIRouter(prefix="/mfa-policy", tags=["users"])
 
 _require_platform_admin = require_role(RoleKey.PLATFORM_ADMIN)
@@ -189,7 +192,9 @@ def list_users(db: Session = Depends(get_db), _user=Depends(_require_platform_ad
 
 
 @router.get("/{user_id}", response_model=UserOut)
-def get_user(user_id: uuid.UUID, db: Session = Depends(get_db), _user=Depends(_require_platform_admin)) -> UserOut:
+def get_user(
+    user_id: Annotated[uuid.UUID, _USER_ID], db: Session = Depends(get_db), _user=Depends(_require_platform_admin)
+) -> UserOut:
     """One user account with its role assignments and MFA state. Requires `platform_admin`; 404 if it does not exist."""
     return _out(db, _get_user_or_404(db, user_id))
 
@@ -226,7 +231,10 @@ def _refuse_losing_the_last_platform_admin(db: Session, remaining: set[uuid.UUID
 
 @router.post("/{user_id}/disable", response_model=UserOut)
 def disable_user(
-    user_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
+    user_id: Annotated[uuid.UUID, _USER_ID],
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(_require_platform_admin),
 ) -> UserOut:
     """Disables an account: it can no longer log in or use its API tokens. 409 `cannot_disable_self` for your own
     account, 409 `last_platform_admin` if no other active platform admin would remain. Requires `platform_admin`;
@@ -251,7 +259,7 @@ def disable_user(
 
 @router.post("/{user_id}/set-password", response_model=UserOut)
 def set_user_password(
-    user_id: uuid.UUID,
+    user_id: Annotated[uuid.UUID, _USER_ID],
     body: SetUserPasswordRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -291,7 +299,7 @@ def _require_local_account(target: User, action: str) -> None:
 
 @router.post("/{user_id}/mfa-requirement", response_model=UserOut)
 def set_mfa_requirement(
-    user_id: uuid.UUID,
+    user_id: Annotated[uuid.UUID, _USER_ID],
     body: SetMfaRequirementRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -320,7 +328,7 @@ def set_mfa_requirement(
 
 @router.post("/{user_id}/reset-mfa", response_model=UserOut)
 def reset_mfa(
-    user_id: uuid.UUID,
+    user_id: Annotated[uuid.UUID, _USER_ID],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -358,7 +366,10 @@ def reset_mfa(
 
 @router.post("/{user_id}/enable", response_model=UserOut)
 def enable_user(
-    user_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
+    user_id: Annotated[uuid.UUID, _USER_ID],
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(_require_platform_admin),
 ) -> UserOut:
     """Re-enables a disabled account. Requires `platform_admin`; audited as `user_enabled`."""
     target = _get_user_or_404(db, user_id)
@@ -371,7 +382,7 @@ def enable_user(
 
 @router.get("/{user_id}/role-assignments", response_model=list[UserRoleAssignmentOut])
 def list_role_assignments(
-    user_id: uuid.UUID, db: Session = Depends(get_db), _user=Depends(_require_platform_admin)
+    user_id: Annotated[uuid.UUID, _USER_ID], db: Session = Depends(get_db), _user=Depends(_require_platform_admin)
 ) -> list[UserRoleAssignmentOut]:
     """Every role assignment of one user (role, scope, and whether it was set manually or synced from OIDC groups).
     Requires `platform_admin`.
@@ -397,7 +408,7 @@ def list_role_assignments(
 
 @router.post("/{user_id}/assign-role", response_model=UserRoleAssignmentOut)
 def assign_role(
-    user_id: uuid.UUID,
+    user_id: Annotated[uuid.UUID, _USER_ID],
     body: AssignRoleRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -457,7 +468,7 @@ def assign_role(
 
 @router.post("/{user_id}/unassign-role", status_code=204)
 def unassign_role(
-    user_id: uuid.UUID,
+    user_id: Annotated[uuid.UUID, _USER_ID],
     body: UnassignRoleRequest,
     request: Request,
     db: Session = Depends(get_db),

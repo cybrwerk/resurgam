@@ -1,8 +1,9 @@
 import re
 import uuid
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api import encryption_keys
@@ -373,7 +374,9 @@ def list_restore_plans(
 
 @router.get("/{plan_id}", response_model=RestorePlanOut)
 def get_restore_plan(
-    plan_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
+    plan_id: Annotated[uuid.UUID, Path(description="Restore plan ID.")],
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(get_current_user),
 ) -> RestorePlanOut:
     """One guided restore plan with its checks, generated command, approval and execution state. Any authenticated
     user with a role for its customer (404 otherwise).
@@ -384,7 +387,7 @@ def get_restore_plan(
 
 @router.post("/{plan_id}/recheck", response_model=RestorePlanOut)
 def recheck_restore_plan(
-    plan_id: uuid.UUID,
+    plan_id: Annotated[uuid.UUID, Path(description="Restore plan ID.")],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
