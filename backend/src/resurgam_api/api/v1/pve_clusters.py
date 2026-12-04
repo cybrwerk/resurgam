@@ -594,7 +594,7 @@ def _auto_extend_status(db: Session, settings: Settings, cluster: PveCluster) ->
     summary="Check whether RESURGAM can extend its own PVE token",
 )
 def check_pve_cluster_token_auto_extend(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
@@ -616,7 +616,7 @@ def check_pve_cluster_token_auto_extend(
     responses={422: {"description": "`token_auto_extend_not_ready`: the token cannot extend itself yet."}},
 )
 def set_pve_cluster_token_auto_extend(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     body: TokenAutoExtendRequest,
     request: Request,
     db: Session = Depends(get_db),
