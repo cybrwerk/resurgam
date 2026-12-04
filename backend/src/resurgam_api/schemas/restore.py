@@ -269,6 +269,10 @@ class InstantRecoveryMoveDiskOut(BaseModel):
     status: str = Field(description="`pending`, `running`, `done` or `failed`.")
     upid: str | None = Field(default=None, description="PVE task ID of this disk's move, once started.")
     error: str | None = Field(default=None, description="Why the move failed (PVE task exit status).")
+    percent: float | None = Field(
+        default=None,
+        description="How much of this disk is copied, 0-100, from PVE's move task log; empty until PVE reports it.",
+    )
 
 
 class InstantRecoveryStateOut(BaseModel):

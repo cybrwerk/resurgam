@@ -400,6 +400,11 @@ export function RestoreCenterPage() {
                     <option value="">—</option>
                     {storagesQuery.data
                       ?.filter((s) => s.type !== "pbs")
+                      .filter(
+                        (s) =>
+                          !selectedCluster?.allowed_target_storages?.length ||
+                          selectedCluster.allowed_target_storages.includes(s.storage),
+                      )
                       .map((storage) => (
                         <option key={storage.storage} value={storage.storage}>
                           {storage.storage}

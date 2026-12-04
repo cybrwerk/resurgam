@@ -178,6 +178,7 @@ class LabAgentBackupCompletedRequest(BaseModel):
         description="PVE node the backup ran on (the node's own host name, e.g. `pve1`); the live index job runs there.",
     )
     at: datetime = Field(
-        description="When the hookscript fired (ISO 8601). Informational: the newest known snapshot of the group is "
-        "indexed.",
+        description="When the hookscript fired (ISO 8601, the node's clock at `backup-end`). The job is booked "
+        "against the newest snapshot of the group that is not newer than this (5 minutes clock skew tolerated), "
+        "so a trigger relayed late does not pick a later backup.",
     )

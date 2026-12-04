@@ -48,9 +48,9 @@ _UPLINK_DNS_DESCRIPTION = (
 )
 
 _ALLOWED_TARGET_STORAGES_DESCRIPTION = (
-    "Optional list of PVE storage IDs (e.g. `local-lvm`) intended as restore targets on this cluster. Stored and "
-    "returned for reference and included in config backups; restore plans do not currently enforce it. `null` = "
-    "no list."
+    "Optional list of PVE storage IDs (e.g. `local-lvm`) a restore on this cluster may write to. A restore plan "
+    "(full restore or Instant Recovery) whose `target_storage` is not on the list fails its `storage_capacity` "
+    "check. `null` or an empty list = every storage is allowed. Included in config backups."
 )
 _RESTORE_NETWORK_RULES_DESCRIPTION = (
     "How restore checks classify this cluster's bridges, as a JSON object: "

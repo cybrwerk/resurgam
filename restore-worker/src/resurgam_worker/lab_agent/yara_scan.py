@@ -43,19 +43,19 @@ from resurgam_worker.lab_agent.disk_mount import (
 )
 from resurgam_worker.pbs_client.errors import PbsClientError
 from resurgam_worker.pbs_client.map import list_mappings, list_snapshot_archives, map_snapshot, unmap
-from resurgam_worker.pve_client.errors import PveClientError
+from resurgam_worker.pve_client.errors import GuestAgentTimeoutError, PveClientError
 from resurgam_worker.pve_client.pvesm import resolve_storage_path
 from resurgam_worker.pve_client.qm import (
     clone_vm,
     delete_vm_options,
     guest_exec,
+    guest_ping,
     list_cluster_vmids,
     next_free_vmid,
     set_vm_options,
     start_vm,
     stop_vm,
     vm_status,
-    wait_for_guest_agent,
 )
 
 logger = logging.getLogger("resurgam_worker.lab_agent.yara_scan")
@@ -75,6 +75,9 @@ OUTPUT_SLOT = "scsi30"
 MAX_DISKS = 16
 OUTPUT_SIZE = 4 * 1024**3
 POLL_SECONDS = 60.0
+# While the helper boots: how often the guest agent is pinged and the scan's
+# cancel flag is read.
+AGENT_POLL_SECONDS = 5.0
 # Beyond the scan's own time limit: boot, mounting, compiling, writing.
 GRACE_SECONDS = 1800.0
 MAX_RESULT_BYTES = 64 * 1024 * 1024
@@ -388,6 +391,31 @@ def _read_progress(vmid: int) -> dict | None:
     return payload if isinstance(payload, dict) else None
 
 
+def _report(client: LabAgentClient, claim: YaraScanClaim, **fields: object) -> None:
+    """Reports progress; raises ScanCancelled when the operator cancelled."""
+    if client.report_yara_progress(claim.id, **fields):
+        raise ScanCancelled()
+
+
+def wait_for_helper_agent(
+    claim: YaraScanClaim,
+    vmid: int,
+    client: LabAgentClient,
+    *,
+    timeout_seconds: float,
+    sleep: Callable[[float], None] = time.sleep,
+    monotonic: Callable[[], float] = time.monotonic,
+) -> None:
+    """Waits for the freshly booted helper's guest agent, reading the cancel
+    flag on every poll so a cancel does not wait for the boot to finish."""
+    deadline = monotonic() + timeout_seconds
+    while not guest_ping(vmid):
+        _report(client, claim)
+        if monotonic() >= deadline:
+            raise GuestAgentTimeoutError(vmid, timeout_seconds)
+        sleep(AGENT_POLL_SECONDS)
+
+
 def wait_for_helper(
     claim: YaraScanClaim,
     vmid: int,
@@ -462,7 +490,7 @@ def run_scan(
         create_output(output_path)
         for role, path, read_only in (("input", input_path, True), ("output", output_path, False)):
             data[role] = attach_loop(path, read_only=read_only)
-            client.report_yara_progress(claim.id, data_device={"role": role, "device": data[role]})
+            _report(client, claim, data_device={"role": role, "device": data[role]})
 
         for archive in archives:
             mapped = map_snapshot(
@@ -474,11 +502,10 @@ def run_scan(
                 keyfile=claim.encryption_keyfile,
             )
             devices[archive] = mapped.device_path
-            client.report_yara_progress(claim.id, mapped_device={"archive": archive, "device": mapped.device_path})
+            _report(client, claim, mapped_device={"archive": archive, "device": mapped.device_path})
 
         vmid = next_free_vmid()
-        if client.report_yara_progress(claim.id, helper_vmid=vmid):
-            raise ScanCancelled()
+        _report(client, claim, helper_vmid=vmid)
         try:
             clone_vm(claim.helper_template_vmid, vmid, name=claim.helper_name, description=helper_description(claim))
         except PveClientError:
@@ -499,7 +526,7 @@ def run_scan(
             raise YaraScanError("The claim's snippet storage or file name is malformed; refusing to write it.")
         snippet_volume = f"{claim.snippet_storage}:snippets/{claim.snippet_filename}"
         snippet_path = resolve_storage_path(snippet_volume)
-        client.report_yara_progress(claim.id, snippet_volume=snippet_volume)
+        _report(client, claim, snippet_volume=snippet_volume)
         os.makedirs(os.path.dirname(snippet_path), exist_ok=True)
         with open(snippet_path, "w", encoding="utf-8") as fh:
             fh.write(claim.user_data)
@@ -508,7 +535,14 @@ def run_scan(
         # Offline: no network card at all.
         delete_vm_options(vmid, ["net0"])
         start_vm(vmid)
-        wait_for_guest_agent(vmid, timeout_seconds=config.disk_mount_ready_timeout_seconds)
+        wait_for_helper_agent(
+            claim,
+            vmid,
+            client,
+            timeout_seconds=config.disk_mount_ready_timeout_seconds,
+            sleep=sleep,
+            monotonic=monotonic,
+        )
         set_vm_options(vmid, disk_options(devices, archives))
         state = wait_for_helper(claim, vmid, client, sleep=sleep, monotonic=monotonic)
         if state == "timeout":

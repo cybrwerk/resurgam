@@ -370,3 +370,25 @@ def test_list_scopes_by_customer(client, platform_admin_headers, db_session, tes
     own_headers = _create_customer_scoped_user(db_session, test_settings, customer_id, "restore_operator")
     own_list = client.get("/api/v1/restore-plans", headers=own_headers)
     assert len(own_list.json()) == 1
+
+
+def test_target_storage_outside_the_clusters_allow_list_is_rejected(
+    client, platform_admin_headers, db_session, monkeypatch
+):
+    _customer_id, cluster_id, _group_id, snapshot_id = _setup_vm_snapshot(
+        client, platform_admin_headers, db_session, monkeypatch
+    )
+    _mock_reachable_pve(monkeypatch)
+    patched = client.patch(
+        f"/api/v1/pve-clusters/{cluster_id}",
+        json={"allowed_target_storages": ["fast-ssd"]},
+        headers=platform_admin_headers,
+    )
+    assert patched.status_code == 200, patched.text
+
+    body = _default_plan_body(backup_snapshot_id=str(snapshot_id), pve_cluster_id=cluster_id)
+    response = client.post("/api/v1/restore-plans", json=body, headers=platform_admin_headers)
+
+    assert response.status_code == 400
+    assert response.json()["code"] == "restore_plan_checks_failed"
+    assert client.get("/api/v1/restore-plans", headers=platform_admin_headers).json() == []

@@ -17,13 +17,20 @@ Disk Mounts sweep.
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
 from resurgam_api.config import Settings
-from resurgam_api.connectivity.pve_api import PveWriteError, get_task_status, move_vm_disk
+from resurgam_api.connectivity.pve_api import (
+    TASK_LOG_PAGE_SIZE,
+    PveWriteError,
+    get_task_log,
+    get_task_status,
+    move_vm_disk,
+)
 from resurgam_api.models.audit import AuditEvent
 from resurgam_api.models.pve import PveCluster
 from resurgam_api.models.restore import RestorePlan, RestorePlanExecutionStatus, RestorePlanMethod
@@ -114,6 +121,34 @@ def start_move(plan: RestorePlan, *, bwlimit_kib: int | None, user_id: uuid.UUID
     plan.execution_status = S.MOVING_DISKS.value
 
 
+# qemu-server's block-job monitor logs one line per second while a disk is
+# mirrored, e.g. `mirror-scsi0: transferred 4.2 GiB of 32.0 GiB (13.16%) in
+# 1m 38s` (seen in a real PVE 9.3 `qmmove` task log).
+_MOVE_PERCENT_RE = re.compile(r"transferred .+ of .+ \((\d+(?:\.\d+)?)%\)")
+# Pages of the task log read per scheduler pass (500 lines each).
+_MOVE_LOG_MAX_PAGES = 20
+
+
+def _read_move_percent(cluster: PveCluster, trust, token: str, timeout: float, node: str, disk: dict) -> None:
+    """Reads the running move task's log from where the last pass stopped and
+    keeps the newest percent in `disk["percent"]`."""
+    start = int(disk.get("log_start") or 0)
+    for _ in range(_MOVE_LOG_MAX_PAGES):
+        lines = get_task_log(
+            cluster.host, cluster.port, trust, token, timeout, node=node, upid=disk["upid"], start=start
+        )
+        if not lines:
+            break
+        for _n, text in lines:
+            match = _MOVE_PERCENT_RE.search(text)
+            if match:
+                disk["percent"] = min(float(match.group(1)), 100.0)
+        start = lines[-1][0]
+        if len(lines) < TASK_LOG_PAGE_SIZE:
+            break
+    disk["log_start"] = start
+
+
 def _advance_move(db: Session, settings: Settings, plan: RestorePlan, now: datetime) -> str | None:
     """One step of Move to storage. Returns an audit action when something
     changed, None when it is still waiting on PVE."""
@@ -129,12 +164,17 @@ def _advance_move(db: Session, settings: Settings, plan: RestorePlan, now: datet
         task = get_task_status(
             cluster.host, cluster.port, trust, token, timeout, node=plan.target_node, upid=running["upid"]
         )
-        if not task.reachable or task.status == "running":
+        if not task.reachable:
+            return None
+        if task.status == "running":
+            _read_move_percent(cluster, trust, token, timeout, plan.target_node, running)
+            plan.ir_move_disks = disks
             return None
         if task.status != "stopped":
             return None
         if task.exitstatus == "OK":
             running["status"] = "done"
+            running["percent"] = 100.0
             plan.ir_move_disks = disks
             action = "instant_recovery_disk_moved"
         else:

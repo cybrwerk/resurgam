@@ -265,7 +265,7 @@ def node(monkeypatch, tmp_path):
     monkeypatch.setattr(yara_scan, "resolve_storage_path", lambda volume: str(snippet))
     monkeypatch.setattr(yara_scan, "set_vm_options", lambda vmid, options: events.append(("set", options)))
     monkeypatch.setattr(yara_scan, "delete_vm_options", lambda vmid, keys: events.append(("delete", keys)))
-    monkeypatch.setattr(yara_scan, "wait_for_guest_agent", lambda vmid, timeout_seconds: events.append(("agent", vmid)))
+    monkeypatch.setattr(yara_scan, "guest_ping", lambda vmid: events.append(("agent", vmid)) or True)
 
     def start(vmid):
         events.append(("start", vmid))
@@ -392,3 +392,24 @@ def test_another_node_is_refused(node):
     _run(node, client)
     assert "runs on 'pve1'" in client.results[0]["error"]
     assert client.results[0]["cleaned_up"] is True
+
+
+def test_cancel_while_mapping_stops_before_the_helper_is_cloned(node):
+    client = FakeClient(_claim(), cancel_after=3)  # the mapped device report
+    _run(node, client)
+    assert client.results[0]["status"] == "cancelled"
+    assert client.results[0]["cleaned_up"] is True
+    assert not any(e[0] == "clone" for e in node["events"])
+    assert ("unmap", "/dev/loop30") in node["events"]
+
+
+def test_cancel_while_the_helper_boots_is_not_delayed_until_it_is_up(node, monkeypatch):
+    # The guest agent never answers; the cancel arrives on the first wait poll.
+    monkeypatch.setattr(yara_scan, "guest_ping", lambda vmid: False)
+    client = FakeClient(_claim(), cancel_after=6)
+    _run(node, client)
+    assert client.results[0]["status"] == "cancelled"
+    assert client.progress[5] == {}
+    # The backup's disks were never hot-plugged.
+    assert len([e for e in node["events"] if e[0] == "set"]) == 1
+    assert ("destroy", 4242, "rsgm-yara-0b6f1c2e") in node["events"]

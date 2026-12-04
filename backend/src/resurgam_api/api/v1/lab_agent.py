@@ -781,6 +781,11 @@ def _resolve_customer_id_for_group(db: Session, group: BackupGroup) -> uuid.UUID
     return effective_group_customer_id(group, assignment)
 
 
+# Tolerated difference between the PVE node's clock (`at`) and the snapshot
+# time PBS records.
+BACKUP_COMPLETED_CLOCK_SKEW = timedelta(minutes=5)
+
+
 @router.post("/backup-completed", status_code=204)
 def report_backup_completed(
     body: LabAgentBackupCompletedRequest,
@@ -829,9 +834,15 @@ def report_backup_completed(
     datastore = db.get(Datastore, group.datastore_id)
     sync_datastore_inventory(db, settings, datastore)
 
+    # The snapshot this backup made: the newest one that started before the
+    # hook fired (`at`, the node's UTC clock at `backup-end`). A trigger the
+    # agent relays late must not be booked against a newer backup.
     snapshot = (
         db.query(BackupSnapshot)
-        .filter_by(backup_group_id=group.id)
+        .filter(
+            BackupSnapshot.backup_group_id == group.id,
+            BackupSnapshot.snapshot_time <= body.at + BACKUP_COMPLETED_CLOCK_SKEW,
+        )
         .order_by(BackupSnapshot.snapshot_time.desc())
         .first()
     )

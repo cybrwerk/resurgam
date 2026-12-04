@@ -57,6 +57,19 @@ class TestCheckStorageCapacity:
         RemoteStorage(storage="unknown-avail", type="dir", content=["images"], active=True, avail_bytes=None),
     ]
 
+    def test_storage_outside_the_allow_list_fails(self):
+        entry = check_storage_capacity(self._STORAGES, "local-lvm", allowed_storages=["fast-ssd"])
+        assert entry["status"] == "fail"
+        assert "not an allowed restore target" in entry["message"]
+
+    def test_storage_on_the_allow_list_passes(self):
+        entry = check_storage_capacity(self._STORAGES, "local-lvm", allowed_storages=["local-lvm", "fast-ssd"])
+        assert entry["status"] == "pass"
+
+    def test_empty_allow_list_allows_every_storage(self):
+        assert check_storage_capacity(self._STORAGES, "local-lvm", allowed_storages=[])["status"] == "pass"
+        assert check_storage_capacity(self._STORAGES, "local-lvm", allowed_storages=None)["status"] == "pass"
+
     def test_missing_storage_fails(self):
         entry = check_storage_capacity(self._STORAGES, "does-not-exist")
         assert entry["status"] == "fail"

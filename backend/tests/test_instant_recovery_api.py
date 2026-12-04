@@ -414,6 +414,20 @@ def test_move_to_storage_moves_disk_by_disk_then_the_agent_finishes(
         "get_task_status",
         lambda *a, **kw: PveTaskStatus(reachable=True, status=task["status"], exitstatus=task["exitstatus"]),
     )
+    # PVE's real `qmmove` log lines; each pass reads on from the last line seen.
+    log = [
+        "create full clone of drive scsi0 (overlays:200/vm-200-ir-scsi0.qcow2)",
+        "drive mirror is starting for drive-scsi0",
+        "mirror-scsi0: transferred 3.9 GiB of 32.0 GiB (12.31%) in 1m 35s",
+        "mirror-scsi0: transferred 4.2 GiB of 32.0 GiB (13.16%) in 1m 38s",
+    ]
+    log_starts = []
+
+    def task_log(*a, start=0, **kw):
+        log_starts.append(start)
+        return [(n, text) for n, text in enumerate(log, start=1) if n > start]
+
+    monkeypatch.setattr(lifecycle, "get_task_log", task_log)
 
     response = client.post(
         f"/api/v1/restore-plans/{plan_id}/instant-recovery/move",
@@ -435,9 +449,18 @@ def test_move_to_storage_moves_disk_by_disk_then_the_agent_finishes(
             "bwlimit_kib": 51200,
         }
     ]
-    lifecycle.advance(db_session, test_settings)  # still running: nothing changes
+    lifecycle.advance(db_session, test_settings)  # still running: only the percent changes
     db_session.commit()
     assert len(calls) == 1
+    plan = client.get(f"/api/v1/restore-plans/{plan_id}", headers=platform_admin_headers).json()
+    assert plan["instant_recovery"]["move_disks"][0]["percent"] == 13.16
+
+    log.append("mirror-scsi0: transferred 16.0 GiB of 32.0 GiB (50.00%) in 4m 2s")
+    lifecycle.advance(db_session, test_settings)
+    db_session.commit()
+    assert log_starts == [0, 4]
+    plan = client.get(f"/api/v1/restore-plans/{plan_id}", headers=platform_admin_headers).json()
+    assert plan["instant_recovery"]["move_disks"][0]["percent"] == 50.0
 
     task.update(status="stopped", exitstatus="OK")
     lifecycle.advance(db_session, test_settings)
@@ -446,6 +469,7 @@ def test_move_to_storage_moves_disk_by_disk_then_the_agent_finishes(
     plan = client.get(f"/api/v1/restore-plans/{plan_id}", headers=platform_admin_headers).json()
     assert plan["execution_status"] == "finishing"
     assert plan["instant_recovery"]["move_disks"][0]["status"] == "done"
+    assert plan["instant_recovery"]["move_disks"][0]["percent"] == 100.0
     jobs = client.get("/api/v1/lab-agent/instant-recovery-jobs", headers=agent).json()
     assert jobs[0]["kind"] == "finish"
 

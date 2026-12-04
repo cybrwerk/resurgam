@@ -40,7 +40,12 @@ from datetime import time as time_of_day
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from resurgam_worker.pbs_client import catalog, file_restore
-from resurgam_worker.pbs_client.errors import PathNotMountableError, PbsClientError, PbsOutputParseError
+from resurgam_worker.pbs_client.errors import (
+    PathNotMountableError,
+    PbsClientError,
+    PbsCommandFailedError,
+    PbsOutputParseError,
+)
 from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import OperationalError
@@ -467,6 +472,16 @@ def _link_unchanged_rows(db: Session, backup_group_id: uuid.UUID, rows: list[dic
     if not rows:
         return
     paths = [row["path"] for row in rows]
+    # Naming the group's snapshots lets Postgres use the (backup_snapshot_id,
+    # path) index. Filtering on backup_group_id alone has no fitting index and
+    # scanned the whole table: measured live on 6.2M rows, 4.2 s per call
+    # (once per directory on the VM path) versus 45 ms this way.
+    snapshot_ids = [
+        snapshot_id
+        for (snapshot_id,) in db.query(BackupSnapshot.id).filter(BackupSnapshot.backup_group_id == backup_group_id)
+    ]
+    if not snapshot_ids:
+        return
     root_alias = aliased(FileIndexEntry)
     # A candidate that's itself a linked row has NULL size_bytes/mtime by
     # design -- comparing against those raw columns would always mismatch
@@ -478,7 +493,11 @@ def _link_unchanged_rows(db: Session, backup_group_id: uuid.UUID, rows: list[dic
         db.query(FileIndexEntry, root_alias)
         .join(BackupSnapshot, FileIndexEntry.backup_snapshot_id == BackupSnapshot.id)
         .outerjoin(root_alias, FileIndexEntry.linked_from_entry_id == root_alias.id)
-        .filter(FileIndexEntry.backup_group_id == backup_group_id, FileIndexEntry.path.in_(paths))
+        .filter(
+            FileIndexEntry.backup_group_id == backup_group_id,
+            FileIndexEntry.backup_snapshot_id.in_(snapshot_ids),
+            FileIndexEntry.path.in_(paths),
+        )
         .order_by(FileIndexEntry.path, BackupSnapshot.snapshot_time.desc(), FileIndexEntry.created_at.desc())
         .all()
     )
@@ -589,6 +608,27 @@ def _run_ct_host_index_job(
     _complete_job(db, job)
 
 
+# `proxmox-file-restore` answers "client error (Connect)" when its restore VM
+# went away between two calls (seen live after hours of one VM walk); the next
+# call starts a new restore VM. Retried a few times before the job fails.
+_VM_LIST_CONNECT_RETRIES = 3
+_VM_LIST_CONNECT_RETRY_DELAY_SECONDS = 20.0
+
+
+def _list_vm_path(repository: str, snapshot_id: str, path: str, **kwargs) -> list:
+    """`file_restore.list_path`, retried while the restore VM is unreachable."""
+    attempt = 0
+    while True:
+        try:
+            return file_restore.list_path(repository, snapshot_id, path, **kwargs)
+        except PbsCommandFailedError as exc:
+            if "client error (Connect)" not in str(exc) or attempt >= _VM_LIST_CONNECT_RETRIES:
+                raise
+            attempt += 1
+            logger.warning("file index: restore VM unreachable listing %s, retry %d (%s)", path, attempt, exc)
+            time.sleep(_VM_LIST_CONNECT_RETRY_DELAY_SECONDS)
+
+
 def _run_vm_index_job(
     db: Session,
     settings: Settings,
@@ -640,7 +680,7 @@ def _run_vm_index_job(
         path = pending_paths.pop(0)
         job.current_path = path
         try:
-            entries = file_restore.list_path(
+            entries = _list_vm_path(
                 repository,
                 snapshot_id,
                 path,
