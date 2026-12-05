@@ -85,8 +85,10 @@ class FileIndexJobOut(BaseModel):
 
 
 class BulkFileIndexJobResult(BaseModel):
-    created_job_ids: list[uuid.UUID]
-    skipped_already_indexed: int
+    created_job_ids: list[uuid.UUID] = Field(description="IDs of the index jobs queued, one per snapshot.")
+    skipped_already_indexed: int = Field(
+        description="Snapshots skipped because they are already indexed or have an index job in progress."
+    )
 
 
 class FileIndexEntryOut(BaseModel):

@@ -194,46 +194,62 @@ class BackupSnapshotOut(BaseModel):
 class TaskRunOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID
-    pbs_instance_id: UUID
-    upid: str
-    task_type: str
-    worker_id: str | None
-    status: str
-    started_at: datetime
-    ended_at: datetime | None
-    task_user: str | None
-    last_synced_at: datetime
+    id: UUID = Field(description="Task row ID in RESURGAM.")
+    pbs_instance_id: UUID = Field(description="PBS instance the task ran on.")
+    upid: str = Field(description="PBS's unique task ID (UPID); use it to fetch the task log.")
+    task_type: str = Field(
+        description="`backup`, `verify`, `prune`, `garbage_collection`, `sync`, or `unknown` for any other PBS "
+        "worker type."
+    )
+    worker_id: str | None = Field(
+        description="PBS worker ID; starts with the datastore name, e.g. `store1:vm/105`, or just `store1` for "
+        "garbage collection. Null if PBS gave none."
+    )
+    status: str = Field(
+        description="`running` (no end time yet), `ok`, `error` (any other PBS end status, including warnings), or "
+        "`unknown` (ended without a status)."
+    )
+    started_at: datetime = Field(description="When the task started.")
+    ended_at: datetime | None = Field(description="When the task ended; null while running.")
+    task_user: str | None = Field(description="PBS user or token that started the task, e.g. `root@pam`.")
+    last_synced_at: datetime = Field(description="When the Collector last updated this row.")
 
 
 class TaskSyncOut(BaseModel):
-    reachable: bool
-    tasks_created: int
-    tasks_updated: int
-    error: str | None
+    reachable: bool = Field(description="Whether PBS's task list could be read.")
+    tasks_created: int = Field(description="Tasks seen for the first time this pass.")
+    tasks_updated: int = Field(description="Already known tasks whose status and end time were refreshed.")
+    error: str | None = Field(description="Connectivity error, when reachable is false.")
 
 
 class DatastoreSyncOut(BaseModel):
-    datastore_id: UUID
-    datastore_name: str
-    reachable: bool
-    groups_created: int
-    groups_updated: int
-    groups_removed: int
-    snapshots_created: int
-    snapshots_updated: int
-    error: str | None
+    datastore_id: UUID = Field(description="Datastore that was synced.")
+    datastore_name: str = Field(description="Its PBS name.")
+    reachable: bool = Field(description="Whether the datastore's inventory could be read.")
+    groups_created: int = Field(
+        description="Backup groups seen for the first time, incl. a new generation after a VMID was reused."
+    )
+    groups_updated: int = Field(
+        description="Known backup groups PBS still lists, refreshed this pass (incl. one closed out after a VMID was "
+        "reused)."
+    )
+    groups_removed: int = Field(description="Backup groups no longer on PBS, newly marked `removed_from_pbs_at`.")
+    snapshots_created: int = Field(description="Snapshots seen for the first time.")
+    snapshots_updated: int = Field(
+        description="Known snapshots PBS still lists; their verify state, size and encryption were refreshed."
+    )
+    error: str | None = Field(description="Error text, when reachable is false.")
 
 
 class SyncJobSyncOut(BaseModel):
-    reachable: bool
-    sync_jobs_created: int
-    sync_jobs_updated: int
+    reachable: bool = Field(description="Whether PBS's sync job configuration could be read.")
+    sync_jobs_created: int = Field(description="Sync jobs seen for the first time.")
+    sync_jobs_updated: int = Field(description="Known sync jobs whose configuration was refreshed.")
     sync_jobs_removed: int = Field(
         default=0,
         description="Sync jobs no longer configured on PBS whose RESURGAM mirror row was deleted this pass.",
     )
-    error: str | None
+    error: str | None = Field(description="Connectivity error, when reachable is false.")
 
 
 class DatastoreDiscoveryOut(BaseModel):
@@ -263,10 +279,10 @@ class AclSyncOut(BaseModel):
 
 
 class PbsInstanceSyncOut(BaseModel):
-    tasks: TaskSyncOut
-    sync_jobs: SyncJobSyncOut
-    acl: AclSyncOut
-    datastores: list[DatastoreSyncOut]
+    tasks: TaskSyncOut = Field(description="Task history sync result.")
+    sync_jobs: SyncJobSyncOut = Field(description="Sync job configuration sync result.")
+    acl: AclSyncOut = Field(description="PBS ACL sync result.")
+    datastores: list[DatastoreSyncOut] = Field(description="Inventory sync result per datastore still present on PBS.")
     discovery: DatastoreDiscoveryOut | None = Field(
         default=None,
         description="Datastore discovery result (new / updated / removed / restored datastore names) for this pass.",
@@ -276,14 +292,20 @@ class PbsInstanceSyncOut(BaseModel):
 class SyncJobOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID
-    pbs_instance_id: UUID
-    job_id: str
-    remote_name: str
-    remote_store: str
-    local_store_name: str
-    local_datastore_id: UUID | None
-    schedule: str | None
-    remove_vanished: bool | None
-    comment: str | None
-    last_synced_at: datetime
+    id: UUID = Field(description="Sync job row ID in RESURGAM.")
+    pbs_instance_id: UUID = Field(description="PBS instance the job is configured on.")
+    job_id: str = Field(description="PBS's own sync job ID.")
+    remote_name: str | None = Field(
+        description="PBS remote the job syncs with; null for a sync between two datastores of the same PBS."
+    )
+    remote_store: str = Field(description="Datastore name on the remote side.")
+    local_store_name: str = Field(description="Datastore name on this PBS.")
+    local_datastore_id: UUID | None = Field(
+        description="The imported RESURGAM datastore matching `local_store_name`; null if not imported."
+    )
+    schedule: str | None = Field(description="PBS calendar event, e.g. `daily`; null = manual only.")
+    remove_vanished: bool | None = Field(
+        description="Whether the job deletes snapshots that vanished on the source; null if PBS gave no value."
+    )
+    comment: str | None = Field(description="PBS comment of the job.")
+    last_synced_at: datetime = Field(description="When the Collector last refreshed this row.")

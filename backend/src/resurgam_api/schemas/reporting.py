@@ -6,42 +6,54 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class FrameworkControlRef(BaseModel):
-    framework: str
-    control: str
-    title: str
+    framework: str = Field(description="Standard the control belongs to: `ISO27001:2022`, `SOC2` or `ISO9001:2015`.")
+    control: str = Field(description="Control number within that standard, e.g. `A.8.13` or `CC7.2`.")
+    title: str = Field(description="Short title of the control, e.g. `Information backup`.")
 
 
 class BackupHistoryEntryOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    backup_group_id: UUID
-    workload_label: str
-    backup_type: str
-    namespace: str
-    snapshot_time: datetime
-    size_bytes: int | None
-    verify_status: str
+    backup_group_id: UUID = Field(description="The workload (backup group) this snapshot belongs to.")
+    workload_label: str = Field(
+        description="Human-readable workload name: the resolved name plus the backup ID, e.g. `web-01 (104)`, or "
+        "just the backup ID when no name is known."
+    )
+    backup_type: str = Field(description="`vm`, `ct` or `host`.")
+    namespace: str = Field(description="PBS namespace of the backup group; empty = root.")
+    snapshot_time: datetime = Field(description="Time of the snapshot (PBS backup time).")
+    size_bytes: int | None = Field(description="Snapshot size in bytes as reported by PBS; null if PBS gave none.")
+    verify_status: str = Field(
+        description="Verify state of this snapshot: `ok`, `failed`, `none` (not verified) or `unknown`."
+    )
 
 
 class PolicyAdherenceEntryOut(BaseModel):
-    backup_group_id: UUID
-    workload_label: str
-    policy_name: str | None
-    status: str  # ok | warning | critical | unknown, ProtectionStatus values
-    last_backup_at: datetime | None
-    last_verify_status: str
+    backup_group_id: UUID = Field(description="The workload (backup group) this entry reports on.")
+    workload_label: str = Field(description="Human-readable workload name, e.g. `web-01 (104)`.")
+    policy_name: str | None = Field(description="Name of the assigned protection policy; null = no policy assigned.")
+    status: str = Field(
+        description="Protection status right now (not for the report period): `ok`, `warning`, `critical`, or "
+        "`unknown` (no policy assigned)."
+    )
+    last_backup_at: datetime | None = Field(description="Time of the newest snapshot; null if there is none.")
+    last_verify_status: str = Field(
+        description="Verify state of the newest snapshot: `ok`, `failed`, `none` (not verified) or `unknown`."
+    )
 
 
 class VerificationSummaryOut(BaseModel):
-    ok: int
-    failed: int
-    none: int
-    unknown: int
+    ok: int = Field(description="Snapshots in the period whose verification passed.")
+    failed: int = Field(description="Snapshots in the period whose verification failed.")
+    none: int = Field(description="Snapshots in the period that were never verified.")
+    unknown: int = Field(description="Snapshots in the period with any other verify state.")
 
 
 class VerificationResultsOut(BaseModel):
-    summary: VerificationSummaryOut
-    entries: list[BackupHistoryEntryOut]
+    summary: VerificationSummaryOut = Field(description="Snapshot counts per verify state.")
+    entries: list[BackupHistoryEntryOut] = Field(
+        description="The same snapshot rows as `backup_history`, for filtering by `verify_status`."
+    )
 
 
 class FailedJobEntryOut(BaseModel):
@@ -63,23 +75,34 @@ class FailedJobEntryOut(BaseModel):
 class AuditTrailEntryOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID
-    occurred_at: datetime
-    actor_user_id: UUID | None
-    action: str
-    target_type: str | None
-    target_id: str | None
+    id: UUID = Field(description="Audit event ID.")
+    occurred_at: datetime = Field(description="When the action happened.")
+    actor_user_id: UUID | None = Field(
+        description="User who performed the action; null for system actions or when that user was deleted since."
+    )
+    action: str = Field(description="Action key, e.g. `restore_plan_created` or `file_index_job_failed`.")
+    target_type: str | None = Field(description="Kind of object the action was on, e.g. `restore_plan`; may be null.")
+    target_id: str | None = Field(description="ID of that object, as text; may be null.")
 
 
 class PbsInstanceAttestationOut(BaseModel):
-    pbs_instance_id: UUID
-    display_name: str
-    tls_trust_mode: str
-    tls_fingerprint_masked: str | None
+    pbs_instance_id: UUID = Field(description="PBS instance holding at least one of the customer's datastores.")
+    display_name: str = Field(description="Display name of the PBS instance.")
+    tls_trust_mode: str = Field(
+        description="How RESURGAM trusts the instance's TLS certificate: `ca` (CA-signed) or `fingerprint` (pinned "
+        "SHA-256 fingerprint)."
+    )
+    tls_fingerprint_masked: str | None = Field(
+        description="Pinned certificate fingerprint shortened to its first and last 12 hex digits "
+        "(`aabbccddeeff...112233445566`); null if no fingerprint is stored."
+    )
 
 
 class EncryptionAttestationOut(BaseModel):
-    instances: list[PbsInstanceAttestationOut]
+    instances: list[PbsInstanceAttestationOut] = Field(
+        description="Transport-encryption (TLS) evidence for every PBS instance holding the customer's backups. "
+        "Says nothing about client-side backup encryption."
+    )
 
 
 class RestoreTestEvidenceEntryOut(BaseModel):
@@ -307,31 +330,62 @@ class ThreeTwoOneOneZeroOut(BaseModel):
 
 
 class RecoveryEvidenceReportOut(BaseModel):
-    customer_id: UUID
-    customer_name: str
-    customer_match_code: str
-    date_from: date
-    date_to: date
-    generated_at: datetime
-    generated_by_user_id: UUID | None
+    customer_id: UUID = Field(description="The customer this report is for.")
+    customer_name: str = Field(description="Customer name at generation time.")
+    customer_match_code: str = Field(description="Customer's three-letter match code.")
+    date_from: date = Field(description="First day of the report period (inclusive, UTC).")
+    date_to: date = Field(description="Last day of the report period (inclusive, UTC).")
+    generated_at: datetime = Field(description="When this report was computed.")
+    generated_by_user_id: UUID | None = Field(description="User who requested the report.")
 
-    backup_history: list[BackupHistoryEntryOut]
-    policy_adherence: list[PolicyAdherenceEntryOut]
-    verification_results: VerificationResultsOut
-    failed_jobs: list[FailedJobEntryOut]
-    audit_trail: list[AuditTrailEntryOut]
-    encryption_attestation: EncryptionAttestationOut
-    restore_test_evidence: list[RestoreTestEvidenceEntryOut]
-    management_summary: ManagementSummaryOut
-    access_control: list[AccessControlEntryOut]
-    pbs_datastore_access: list[PbsDatastoreAccessEntryOut]
-    protection_level: ProtectionLevelOut
-    offsite_status: list[OffsiteStatusEntryOut]
-    three_two_one_one_zero: list[ThreeTwoOneOneZeroOut]
+    backup_history: list[BackupHistoryEntryOut] = Field(
+        description="Every snapshot of the customer's workloads taken in the period, newest first. Includes "
+        "workloads whose VMID was reused since (superseded backup groups)."
+    )
+    policy_adherence: list[PolicyAdherenceEntryOut] = Field(
+        description="Current protection-policy status of each of the customer's current workloads."
+    )
+    verification_results: VerificationResultsOut = Field(
+        description="Verify-state counts over `backup_history`, plus the same rows."
+    )
+    failed_jobs: list[FailedJobEntryOut] = Field(
+        description="Failures in the period, newest first: file-index jobs (failed/cancelled), file-restore jobs "
+        "(failed/expired) and PBS tasks with status `error` on the customer's datastores."
+    )
+    audit_trail: list[AuditTrailEntryOut] = Field(
+        description="Audit events attributed to this customer in the period, newest first. Only actions that record "
+        "a customer (restore and file access activity) appear here; admin and configuration actions do not."
+    )
+    encryption_attestation: EncryptionAttestationOut = Field(
+        description="TLS trust settings of the PBS instances holding the customer's backups."
+    )
+    restore_test_evidence: list[RestoreTestEvidenceEntryOut] = Field(
+        description="One row per tested workload of each Recovery Lab run in the period, newest first."
+    )
+    management_summary: ManagementSummaryOut = Field(description="Traffic light, KPI rates and charts for the period.")
+    access_control: list[AccessControlEntryOut] = Field(
+        description="RESURGAM role assignments that give access to this customer: its customer-scoped ones plus "
+        "every global one."
+    )
+    pbs_datastore_access: list[PbsDatastoreAccessEntryOut] = Field(
+        description="PBS-native ACL grants on the customer's datastores, as last synced from PBS."
+    )
+    protection_level: ProtectionLevelOut = Field(description="Protection tier of the customer and of each workload.")
+    offsite_status: list[OffsiteStatusEntryOut] = Field(
+        description="Offsite-copy status of each current workload at generation time."
+    )
+    three_two_one_one_zero: list[ThreeTwoOneOneZeroOut] = Field(description="One entry per leg of the 3-2-1-1-0 rule.")
 
-    framework: bool = False
+    framework: bool = Field(
+        default=False, description="Whether the report was requested with `framework=true` (control references added)."
+    )
     # Populated only when `framework=True` -- one entry per report
     # section key ("backup_history", "policy_adherence", ...) naming the
     # ISO27001/SOC2/ISO9001 controls it satisfies. Static editorial
     # metadata (`reporting/framework_mapping.py`), not customer-specific.
-    section_controls: dict[str, list[FrameworkControlRef]] = {}
+    section_controls: dict[str, list[FrameworkControlRef]] = Field(
+        default={},
+        description="Only with `framework=true`, else empty: for each section key of this report (e.g. "
+        "`backup_history`), the ISO 27001, SOC 2 and ISO 9001 controls it gives evidence for. Static mapping, the "
+        "same for every customer.",
+    )

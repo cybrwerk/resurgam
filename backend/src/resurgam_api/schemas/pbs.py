@@ -212,8 +212,10 @@ DatastoreMaintenanceModeLiteral = Literal["read-only", "offline", "delete", "unm
 
 
 class DatastoreMaintenanceModeOut(BaseModel):
-    mode: DatastoreMaintenanceModeLiteral | None
-    message: str | None
+    mode: DatastoreMaintenanceModeLiteral | None = Field(
+        description="PBS maintenance mode of the datastore, e.g. `read-only` or `offline`; null = not in maintenance."
+    )
+    message: str | None = Field(description="Message PBS shows while in maintenance; null if none.")
 
 
 class SetDatastoreMaintenanceModeRequest(BaseModel):
@@ -232,7 +234,9 @@ class SetDatastoreMaintenanceModeRequest(BaseModel):
 
 
 class DatastoreGcScheduleOut(BaseModel):
-    gc_schedule: str | None
+    gc_schedule: str | None = Field(
+        description="PBS calendar event for the datastore's garbage collection, e.g. `daily`; null = no schedule."
+    )
 
 
 class SetDatastoreGcScheduleRequest(BaseModel):

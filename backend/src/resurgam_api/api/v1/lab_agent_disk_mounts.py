@@ -11,8 +11,9 @@ and reports the outcome of provisioning and of teardown.
 import re
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Path
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
@@ -45,6 +46,8 @@ from resurgam_api.schemas.disk_mount import (
 
 router = APIRouter(prefix="/lab-agent", tags=["disk-mounts"])
 
+_MOUNT_ID = Path(description="Disk mount ID, from `GET /lab-agent/disk-mount-jobs`.")
+
 MAX_ERROR_LENGTH = 4000
 _LOOP_DEVICE_RE = re.compile(r"/dev/loop[0-9]{1,5}")
 
@@ -64,7 +67,8 @@ def _mount_for_agent(db: Session, mount_id: uuid.UUID, cluster: PveCluster) -> D
 
 @router.get("/disk-mount-jobs", response_model=list[DiskMountAgentJobOut])
 def list_disk_mount_jobs(
-    db: Session = Depends(get_db), authorization: str | None = Header(default=None)
+    db: Session = Depends(get_db),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> list[DiskMountAgentJobOut]:
     """Provision jobs (`queued` mounts) and due teardown jobs (`stopping` mounts
     whose retry backoff has elapsed) on the authenticated agent's cluster. A
@@ -101,10 +105,10 @@ def list_disk_mount_jobs(
 
 @router.post("/disk-mount-jobs/{mount_id}/claim", response_model=DiskMountClaimOut)
 def claim_disk_mount_job(
-    mount_id: uuid.UUID,
+    mount_id: Annotated[uuid.UUID, _MOUNT_ID],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> DiskMountClaimOut:
     """`queued` -> `provisioning` (row-locked, so two agents can never both build
     it). Returns the helper's full build description incl. the share password,
@@ -181,10 +185,10 @@ def claim_disk_mount_job(
 
 @router.post("/disk-mount-jobs/{mount_id}/progress", status_code=204)
 def report_disk_mount_progress(
-    mount_id: uuid.UUID,
+    mount_id: Annotated[uuid.UUID, _MOUNT_ID],
     body: DiskMountProgressRequest,
     db: Session = Depends(get_db),
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> None:
     """Records a resource the agent just created (VMID before the clone, each
     mapped device, the snippet), so a teardown always knows what exists."""
@@ -224,10 +228,10 @@ def _clean_volumes(volumes: list[dict]) -> list[dict]:
 
 @router.post("/disk-mount-jobs/{mount_id}/status", status_code=204)
 def report_disk_mount_status(
-    mount_id: uuid.UUID,
+    mount_id: Annotated[uuid.UUID, _MOUNT_ID],
     body: DiskMountStatusRequest,
     db: Session = Depends(get_db),
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> None:
     """Outcome of provisioning. `ready` starts the lifetime clock. `failed` with
     `cleaned_up` ends the mount; without it the mount goes to `stopping` so the
@@ -278,10 +282,10 @@ def report_disk_mount_status(
 
 @router.post("/disk-mount-jobs/{mount_id}/teardown-status", status_code=204)
 def report_disk_mount_teardown_status(
-    mount_id: uuid.UUID,
+    mount_id: Annotated[uuid.UUID, _MOUNT_ID],
     body: DiskMountTeardownStatusRequest,
     db: Session = Depends(get_db),
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> None:
     """Outcome of a teardown. `done`: helper destroyed, disks unmapped, snippet
     deleted -- the mount ends (stopped / expired / failed) and a range address is

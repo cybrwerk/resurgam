@@ -1,8 +1,9 @@
 import hashlib
 import uuid
 from datetime import UTC, date, datetime, timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Path, Query, Response
 from sqlalchemy.orm import Session
 
 from resurgam_api.api.v1.customers import get_customer_in_scope_or_404
@@ -49,10 +50,17 @@ def _build_report(
 
 @router.get("/recovery-evidence", response_model=RecoveryEvidenceReportOut)
 def get_recovery_evidence_report(
-    customer_id: uuid.UUID,
-    date_from: date | None = Query(default=None),
-    date_to: date | None = Query(default=None),
-    framework: bool = Query(default=False),
+    customer_id: Annotated[uuid.UUID, Query(description="Customer to report on.")],
+    date_from: date | None = Query(
+        default=None, description="First day of the period (inclusive, UTC); default 90 days before `date_to`."
+    ),
+    date_to: date | None = Query(default=None, description="Last day of the period (inclusive, UTC); default today."),
+    framework: bool = Query(
+        default=False,
+        description=(
+            "Add the ISO 27001, SOC 2 and ISO 9001 controls each section gives evidence for (`section_controls`)."
+        ),
+    ),
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> RecoveryEvidenceReportOut:
@@ -71,10 +79,17 @@ def get_recovery_evidence_report(
 
 @router.get("/recovery-evidence/pdf")
 def get_recovery_evidence_report_pdf(
-    customer_id: uuid.UUID,
-    date_from: date | None = Query(default=None),
-    date_to: date | None = Query(default=None),
-    framework: bool = Query(default=False),
+    customer_id: Annotated[uuid.UUID, Query(description="Customer to report on.")],
+    date_from: date | None = Query(
+        default=None, description="First day of the period (inclusive, UTC); default 90 days before `date_to`."
+    ),
+    date_to: date | None = Query(default=None, description="Last day of the period (inclusive, UTC); default today."),
+    framework: bool = Query(
+        default=False,
+        description=(
+            "Add the ISO 27001, SOC 2 and ISO 9001 controls each section gives evidence for (`section_controls`)."
+        ),
+    ),
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> Response:
@@ -121,7 +136,7 @@ def get_recovery_evidence_report_pdf(
 
 @router.get("/recovery-evidence/history", response_model=list[ReportHistoryOut])
 def list_recovery_evidence_history(
-    customer_id: uuid.UUID,
+    customer_id: Annotated[uuid.UUID, Query(description="Customer whose past PDF reports to list.")],
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> list[ReportHistoryOut]:
@@ -141,7 +156,9 @@ def list_recovery_evidence_history(
 
 @router.get("/recovery-evidence/history/{history_id}/pdf")
 def download_recovery_evidence_history_pdf(
-    history_id: uuid.UUID,
+    history_id: Annotated[
+        uuid.UUID, Path(description="Report history entry ID, from `GET /reporting/recovery-evidence/history`.")
+    ],
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> Response:

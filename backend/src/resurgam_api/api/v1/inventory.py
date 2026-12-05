@@ -1,8 +1,9 @@
 import re
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Path, Query, Request
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -44,6 +45,8 @@ from resurgam_api.schemas.protection_policy import AssignProtectionPolicyRequest
 from resurgam_api.schemas.usage import CapacityForecastOut, DatastoreUsageOut, S3TrafficOut, UsageMeasurementOut
 
 router = APIRouter(tags=["inventory"])
+
+_GROUP_ID = Path(description="Backup group (workload) ID.")
 
 _require_platform_admin = require_role(RoleKey.PLATFORM_ADMIN)
 
@@ -123,7 +126,7 @@ def to_backup_group_out(db: Session, group: BackupGroup) -> BackupGroupOut:
 
 @router.get("/datastores/{datastore_id}/backup-groups", response_model=list[BackupGroupOut])
 def list_backup_groups(
-    datastore_id: uuid.UUID,
+    datastore_id: Annotated[uuid.UUID, Path(description="Datastore ID in RESURGAM, as listed by `GET /datastores`.")],
     include_superseded: bool = Query(
         default=False,
         description=(
@@ -178,7 +181,9 @@ def list_backup_groups(
 
 @router.get("/backup-groups/{group_id}/snapshots", response_model=list[BackupSnapshotOut])
 def list_backup_group_snapshots(
-    group_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
+    group_id: Annotated[uuid.UUID, _GROUP_ID],
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(get_current_user),
 ) -> list[BackupSnapshotOut]:
     """Every known snapshot of one backup group, oldest first. Any authenticated user with access to the group's
     effective customer (404 otherwise).
@@ -202,7 +207,7 @@ def list_backup_group_snapshots(
 
 @router.post("/backup-groups/{group_id}/assign-customer", response_model=BackupGroupOut)
 def assign_group_customer(
-    group_id: uuid.UUID,
+    group_id: Annotated[uuid.UUID, _GROUP_ID],
     body: AssignGroupCustomerRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -236,7 +241,10 @@ def assign_group_customer(
 
 @router.post("/backup-groups/{group_id}/unassign-customer", response_model=BackupGroupOut)
 def unassign_group_customer(
-    group_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
+    group_id: Annotated[uuid.UUID, _GROUP_ID],
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(_require_platform_admin),
 ) -> BackupGroupOut:
     """Removes the group's own customer override; it belongs to its datastore's customer again. Requires
     `platform_admin`; audited as `backup_group_customer_unassigned`.
@@ -256,7 +264,7 @@ def unassign_group_customer(
 
 @router.post("/backup-groups/{group_id}/assign-policy", response_model=BackupGroupOut)
 def assign_protection_policy(
-    group_id: uuid.UUID,
+    group_id: Annotated[uuid.UUID, _GROUP_ID],
     body: AssignProtectionPolicyRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -302,7 +310,10 @@ def assign_protection_policy(
 
 @router.post("/backup-groups/{group_id}/unassign-policy", response_model=BackupGroupOut)
 def unassign_protection_policy(
-    group_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
+    group_id: Annotated[uuid.UUID, _GROUP_ID],
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(_require_platform_admin),
 ) -> BackupGroupOut:
     """Removes the group's protection policy; its protection status becomes `unknown`. Requires `platform_admin`;
     audited as `protection_policy_unassigned`.
@@ -320,7 +331,10 @@ def unassign_protection_policy(
 
 @router.post("/backup-groups/{group_id}/enable-file-index", response_model=BackupGroupOut)
 def enable_backup_group_file_index(
-    group_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
+    group_id: Annotated[uuid.UUID, _GROUP_ID],
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(_require_platform_admin),
 ) -> BackupGroupOut:
     """Manifest §13 (ADR 0016) per-VM opt-in -- a group is actually
     indexed only once its effective customer's
@@ -340,7 +354,10 @@ def enable_backup_group_file_index(
 
 @router.post("/backup-groups/{group_id}/disable-file-index", response_model=BackupGroupOut)
 def disable_backup_group_file_index(
-    group_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
+    group_id: Annotated[uuid.UUID, _GROUP_ID],
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(_require_platform_admin),
 ) -> BackupGroupOut:
     """Turns File Indexing off for this backup group: no new index jobs are started for it. Requires
     `platform_admin`; audited as `backup_group_file_index_disabled`.
@@ -374,7 +391,7 @@ def get_file_index_default_exclude_patterns(
 
 @router.post("/backup-groups/{group_id}/file-index-exclude-patterns", response_model=BackupGroupOut)
 def set_backup_group_file_index_exclude_patterns(
-    group_id: uuid.UUID,
+    group_id: Annotated[uuid.UUID, _GROUP_ID],
     body: SetFileIndexExcludePatternsRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -415,7 +432,7 @@ def set_backup_group_file_index_exclude_patterns(
 
 @router.post("/backup-groups/{group_id}/file-index-method", response_model=BackupGroupOut)
 def set_backup_group_file_index_method(
-    group_id: uuid.UUID,
+    group_id: Annotated[uuid.UUID, _GROUP_ID],
     body: SetFileIndexMethodRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -471,10 +488,25 @@ def set_backup_group_file_index_method(
 
 @router.get("/pbs-instances/{instance_id}/tasks", response_model=list[TaskRunOut])
 def list_pbs_instance_tasks(
-    instance_id: uuid.UUID,
-    task_types: list[str] | None = Query(default=None),
-    status: str | None = Query(default=None),
-    limit: int = Query(default=1000, ge=1, le=5000),
+    instance_id: Annotated[
+        uuid.UUID, Path(description="PBS instance ID in RESURGAM, as listed by `GET /pbs-instances`.")
+    ],
+    task_types: list[str] | None = Query(
+        default=None,
+        description=(
+            "Only these task types (repeat the parameter): `backup`, `verify`, `prune`, "
+            "`garbage_collection`, `sync` or `unknown`."
+        ),
+    ),
+    status: str | None = Query(
+        default=None, description="Only tasks in this status: `running`, `ok`, `error` or `unknown`."
+    ),
+    limit: int = Query(
+        default=1000,
+        ge=1,
+        le=5000,
+        description="Maximum number of tasks, newest first (1-5000, default 1000). Filters apply before the limit.",
+    ),
     db: Session = Depends(get_db),
     _user=Depends(_require_platform_admin),
 ) -> list[TaskRunOut]:
@@ -503,12 +535,31 @@ def list_pbs_instance_tasks(
 
 @router.get("/tasks", response_model=list[TaskRunOut])
 def list_tasks(
-    pbs_instance_ids: list[uuid.UUID] = Query(..., min_length=1),
-    task_types: list[str] | None = Query(default=None),
-    status: str | None = Query(default=None),
-    started_after: datetime | None = Query(default=None),
-    started_before: datetime | None = Query(default=None),
-    limit: int = Query(default=1000, ge=1, le=5000),
+    pbs_instance_ids: list[uuid.UUID] = Query(
+        ..., min_length=1, description="PBS instances to include (repeat the parameter; at least one)."
+    ),
+    task_types: list[str] | None = Query(
+        default=None,
+        description=(
+            "Only these task types (repeat the parameter): `backup`, `verify`, `prune`, "
+            "`garbage_collection`, `sync` or `unknown`."
+        ),
+    ),
+    status: str | None = Query(
+        default=None, description="Only tasks in this status: `running`, `ok`, `error` or `unknown`."
+    ),
+    started_after: datetime | None = Query(
+        default=None, description="Only tasks started at or after this time (ISO 8601)."
+    ),
+    started_before: datetime | None = Query(
+        default=None, description="Only tasks started at or before this time (ISO 8601)."
+    ),
+    limit: int = Query(
+        default=1000,
+        ge=1,
+        le=5000,
+        description="Maximum number of tasks, newest first (1-5000, default 1000). Filters apply before the limit.",
+    ),
     db: Session = Depends(get_db),
     _user=Depends(_require_platform_admin),
 ) -> list[TaskRunOut]:
@@ -537,7 +588,11 @@ def list_tasks(
 
 @router.get("/pbs-instances/{instance_id}/sync-jobs", response_model=list[SyncJobOut])
 def list_pbs_instance_sync_jobs(
-    instance_id: uuid.UUID, db: Session = Depends(get_db), _user=Depends(_require_platform_admin)
+    instance_id: Annotated[
+        uuid.UUID, Path(description="PBS instance ID in RESURGAM, as listed by `GET /pbs-instances`.")
+    ],
+    db: Session = Depends(get_db),
+    _user=Depends(_require_platform_admin),
 ) -> list[SyncJobOut]:
     """Manifest §8's `sync_jobs` — configured PBS Sync Jobs (DR/replication
     posture), refreshed by the Collector alongside task history and
@@ -582,7 +637,7 @@ def to_usage_measurement_out(measurement: UsageMeasurement) -> UsageMeasurementO
 
 @router.get("/datastores/{datastore_id}/usage", response_model=DatastoreUsageOut)
 def get_datastore_usage(
-    datastore_id: uuid.UUID,
+    datastore_id: Annotated[uuid.UUID, Path(description="Datastore ID in RESURGAM, as listed by `GET /datastores`.")],
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> DatastoreUsageOut:

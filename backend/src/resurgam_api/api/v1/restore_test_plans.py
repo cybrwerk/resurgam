@@ -1,8 +1,9 @@
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, Path, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api import encryption_keys
@@ -76,6 +77,8 @@ from resurgam_api.schemas.restore_test import (
 from resurgam_api.secrets.local_provider import LocalEncryptedSecretsProvider
 
 router = APIRouter(prefix="/lab-runs", tags=["recovery-lab"])
+
+_PLAN_ID = Path(description="Recovery Lab run ID.")
 
 # PVE SDN zone ids are hard-limited (confirmed live 2026-09-19: a real
 # `resurgam-lab` attempt 400'd -- "value does not match the regex
@@ -337,7 +340,9 @@ def list_restore_test_plans(
 
 @router.get("/{plan_id}", response_model=RestoreTestPlanOut)
 def get_restore_test_plan(
-    plan_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
+    plan_id: Annotated[uuid.UUID, _PLAN_ID],
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(get_current_user),
 ) -> RestoreTestPlanOut:
     """One Recovery Lab run with every member's status and check results. Needs `restore_operator` for its customer,
     or `platform_admin` (404 otherwise).
@@ -390,7 +395,7 @@ def _ensure_pool(host, port, trust, token, timeout) -> None:
 
 @router.post("/{plan_id}/execute", response_model=RestoreTestPlanExecuteOut)
 def execute_restore_test_plan(
-    plan_id: uuid.UUID,
+    plan_id: Annotated[uuid.UUID, _PLAN_ID],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -537,7 +542,7 @@ def provision_and_execute_plan(
 
 @router.post("/{plan_id}/poll", response_model=RestoreTestPlanOut)
 def poll_restore_test_plan(
-    plan_id: uuid.UUID,
+    plan_id: Annotated[uuid.UUID, _PLAN_ID],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -682,11 +687,16 @@ def _advance_member_probing(
 
 @router.post("/{plan_id}/probe-results", response_model=RestoreTestPlanOut)
 def submit_probe_results(
-    plan_id: uuid.UUID,
+    plan_id: Annotated[uuid.UUID, _PLAN_ID],
     body: ProbeResultSubmission,
     request: Request,
     db: Session = Depends(get_db),
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(
+        default=None,
+        description=(
+            "`Bearer <run token>`: the probe appliance's token for this Recovery Lab run, never a user session."
+        ),
+    ),
 ) -> RestoreTestPlanOut:
     """The probe appliance's callback -- authenticated by this run's own
     bearer token (see `restore_test/execution.py`'s hashing), never a
@@ -738,9 +748,14 @@ def submit_probe_results(
 
 @router.get("/{plan_id}/probe-targets", response_model=list[ProbeTargetOut])
 def list_probe_targets(
-    plan_id: uuid.UUID,
+    plan_id: Annotated[uuid.UUID, _PLAN_ID],
     db: Session = Depends(get_db),
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(
+        default=None,
+        description=(
+            "`Bearer <run token>`: the probe appliance's token for this Recovery Lab run, never a user session."
+        ),
+    ),
 ) -> list[ProbeTargetOut]:
     """The probe appliance's own job list -- every `PROBING` member with
     a resolved IP and at least one still-pending Level 2/3 (network-tier)
@@ -803,7 +818,7 @@ def _destroy_lab_vm(
 
 @router.post("/{plan_id}/cleanup", response_model=RestoreTestPlanOut)
 def cleanup_restore_test_plan(
-    plan_id: uuid.UUID,
+    plan_id: Annotated[uuid.UUID, _PLAN_ID],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),

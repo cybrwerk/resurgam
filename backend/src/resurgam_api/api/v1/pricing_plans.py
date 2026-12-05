@@ -1,7 +1,8 @@
 import uuid
 from decimal import Decimal
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api.auth.dependency import get_current_user, require_role
@@ -115,7 +116,9 @@ def list_pricing_plans(
 
 @router.get("/{plan_id}", response_model=PricingPlanOut)
 def get_pricing_plan(
-    plan_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
+    plan_id: Annotated[uuid.UUID, Path(description="Pricing plan ID.")],
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(get_current_user),
 ) -> PricingPlanOut:
     """One pricing plan. The global default plan is visible to platform admins only; customer plans to users with a
     role for that customer (404 otherwise).
@@ -125,7 +128,7 @@ def get_pricing_plan(
 
 @router.patch("/{plan_id}", response_model=PricingPlanOut)
 def update_pricing_plan(
-    plan_id: uuid.UUID,
+    plan_id: Annotated[uuid.UUID, Path(description="Pricing plan ID.")],
     body: PricingPlanUpdateRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -162,7 +165,10 @@ def update_pricing_plan(
 
 @router.delete("/{plan_id}", status_code=204)
 def delete_pricing_plan(
-    plan_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
+    plan_id: Annotated[uuid.UUID, Path(description="Pricing plan ID.")],
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(_require_platform_admin),
 ) -> None:
     """Deletes a pricing plan. A customer without its own plan is billed with the global plan again (if one exists).
     Requires `platform_admin`; audited as `pricing_plan_deleted`.

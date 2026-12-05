@@ -12,11 +12,15 @@ class FileEntryOut(BaseModel):
     one answered a given request.
     """
 
-    path: str
-    name: str
-    type: Literal["file", "directory", "symlink", "other"]
-    size: int | None = None
-    mtime: str | None = None
+    path: str = Field(description="Full path of the entry inside the snapshot; pass it as `path` to list a directory.")
+    name: str = Field(description="Last path component.")
+    type: Literal["file", "directory", "symlink", "other"] = Field(
+        description="`file`, `directory`, `symlink` or `other`."
+    )
+    size: int | None = Field(default=None, description="Size in bytes, when the backup reports one.")
+    mtime: str | None = Field(
+        default=None, description="Last modification time as an ISO 8601 string, when the backup reports one."
+    )
 
 
 CapabilityLocation = Literal["appliance_host", "local"]

@@ -138,3 +138,8 @@ def test_actor_label_flags_breakglass_actor(client, platform_admin_headers, db_s
     db_session.commit()
 
     assert event.actor_is_breakglass is True
+
+
+def test_actor_filter_that_is_not_a_uuid_is_a_422(client, platform_admin_headers):
+    response = client.get("/api/v1/audit-events?actor_user_id=not-a-uuid", headers=platform_admin_headers)
+    assert response.status_code == 422

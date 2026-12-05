@@ -2,8 +2,9 @@ import logging
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Path
 from sqlalchemy import exists
 from sqlalchemy.orm import Session
 
@@ -170,7 +171,7 @@ def _resolve_encryption_keyfile(db: Session, settings: Settings, snapshot: Backu
 def list_lab_agent_jobs(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> list[LabAgentJobOut]:
     """Every `QUEUED` Application Group member on the authenticated
     agent's own cluster -- ready for `proxmox-backup-client map` +
@@ -227,7 +228,9 @@ def list_lab_agent_jobs(
 
 @router.post("/jobs/{member_id}/claim", status_code=204)
 def claim_lab_agent_job(
-    member_id: uuid.UUID, db: Session = Depends(get_db), authorization: str | None = Header(default=None)
+    member_id: Annotated[uuid.UUID, Path(description="Recovery Lab run member ID, from `GET /lab-agent/jobs`.")],
+    db: Session = Depends(get_db),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> None:
     """The lab agent claims a queued Recovery Lab member (from `GET /lab-agent/jobs`) before mapping and booting it:
     the member moves from `queued` to `mounting`. 409 `not_queued` if it was already claimed. Called by resurgam-
@@ -250,10 +253,10 @@ def claim_lab_agent_job(
 
 @router.post("/jobs/{member_id}/status", status_code=204)
 def report_lab_agent_job_status(
-    member_id: uuid.UUID,
+    member_id: Annotated[uuid.UUID, Path(description="Recovery Lab run member ID, from `GET /lab-agent/jobs`.")],
     body: LabAgentStatusUpdate,
     db: Session = Depends(get_db),
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> None:
     """The agent's own callback once it has (or has failed to) map,
     attach, and start a member's VM. `booted` moves the member straight
@@ -289,7 +292,8 @@ def report_lab_agent_job_status(
 
 @router.get("/appliance-jobs", response_model=list[ApplianceSnippetJobOut])
 def list_lab_agent_appliance_jobs(
-    db: Session = Depends(get_db), authorization: str | None = Header(default=None)
+    db: Session = Depends(get_db),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> list[ApplianceSnippetJobOut]:
     """Every Recovery Lab run on the authenticated agent's own cluster
     still waiting on its probe appliance's cloud-init snippet to be
@@ -321,10 +325,10 @@ def list_lab_agent_appliance_jobs(
 
 @router.post("/appliance-jobs/{plan_id}/write-snippet", status_code=204)
 def confirm_appliance_snippet_written(
-    plan_id: uuid.UUID,
+    plan_id: Annotated[uuid.UUID, Path(description="Recovery Lab run ID, from `GET /lab-agent/appliance-jobs`.")],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> None:
     """The agent's confirmation that this run's snippet is written --
     the trigger for the deferred probe appliance clone (Phase B; see
@@ -497,7 +501,7 @@ def _guest_exec_job_or_404(
 def list_lab_agent_file_index_jobs(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> list[LabAgentFileIndexJobOut]:
     """Every pending guest-exec index job on the authenticated agent's
     own cluster -- both opt-in methods (ADR 0021), the agent branches on
@@ -612,7 +616,9 @@ def _decide_since_and_full(
 
 @router.post("/file-index-jobs/{job_id}/claim", response_model=LabAgentFileIndexClaimOut)
 def claim_lab_agent_file_index_job(
-    job_id: uuid.UUID, db: Session = Depends(get_db), authorization: str | None = Header(default=None)
+    job_id: Annotated[uuid.UUID, Path(description="File index job ID, from `GET /lab-agent/file-index-jobs`.")],
+    db: Session = Depends(get_db),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> LabAgentFileIndexClaimOut:
     """The lab agent claims a pending guest-exec File Index job: it becomes `running`, and the response says whether
     to walk everything (`since` null, `is_full_reindex`) or only files changed since `since`. 409 `not_pending` if
@@ -636,10 +642,10 @@ def claim_lab_agent_file_index_job(
 
 @router.post("/file-index-jobs/{job_id}/entries", status_code=204)
 def submit_lab_agent_file_index_entries(
-    job_id: uuid.UUID,
+    job_id: Annotated[uuid.UUID, Path(description="File index job ID, from `GET /lab-agent/file-index-jobs`.")],
     body: LabAgentFileIndexEntriesRequest,
     db: Session = Depends(get_db),
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> None:
     """Reuses `worker.file_index_worker`'s own `_link_unchanged_rows`/
     `_insert_entries` (ADR 0016) -- the identical write path
@@ -748,10 +754,10 @@ def _carry_forward_unchanged_entries(db: Session, job: FileIndexJob) -> None:
 
 @router.post("/file-index-jobs/{job_id}/status", status_code=204)
 def report_lab_agent_file_index_job_status(
-    job_id: uuid.UUID,
+    job_id: Annotated[uuid.UUID, Path(description="File index job ID, from `GET /lab-agent/file-index-jobs`.")],
     body: LabAgentFileIndexStatusUpdate,
     db: Session = Depends(get_db),
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> None:
     """The lab agent finishes a running guest-exec File Index job (`completed` or `failed`). 409 `not_running` if the
     job is not running. Called by resurgam-lab-agent with its cluster's bearer token (`POST /pve-
@@ -791,7 +797,7 @@ def report_backup_completed(
     body: LabAgentBackupCompletedRequest,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> None:
     """Relayed by the agent from its local trigger-file poll loop (ADR
     0021 Sec.4's hookscript -- `backup-end`, fired by vzdump's own

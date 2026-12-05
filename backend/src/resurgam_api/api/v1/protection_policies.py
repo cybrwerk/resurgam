@@ -1,6 +1,7 @@
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api.auth.dependency import get_current_user, require_role
@@ -106,7 +107,9 @@ def list_protection_policies(
 
 @router.get("/{policy_id}", response_model=ProtectionPolicyOut)
 def get_protection_policy(
-    policy_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
+    policy_id: Annotated[uuid.UUID, Path(description="Protection policy ID.")],
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(get_current_user),
 ) -> ProtectionPolicyOut:
     """One protection policy. Any authenticated user; non-admins see only customers they hold a customer-scoped role
     for (404 otherwise).
@@ -116,7 +119,10 @@ def get_protection_policy(
 
 @router.delete("/{policy_id}", status_code=204)
 def delete_protection_policy(
-    policy_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
+    policy_id: Annotated[uuid.UUID, Path(description="Protection policy ID.")],
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(_require_platform_admin),
 ) -> None:
     """Deletes a protection policy. Backup groups that used it keep running without a policy (status `unknown`).
     Requires `platform_admin`; audited as `protection_policy_deleted`.

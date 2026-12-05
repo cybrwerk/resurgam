@@ -1,9 +1,10 @@
 import json
 import uuid
 from datetime import UTC, datetime
+from typing import Annotated
 
 import webauthn
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy.orm import Session
 from webauthn.helpers.exceptions import InvalidRegistrationResponse
 from webauthn.helpers.structs import (
@@ -329,7 +330,9 @@ def webauthn_register(
 
 @router.delete("/webauthn/{credential_id}", status_code=204)
 def webauthn_remove(
-    credential_id: uuid.UUID,
+    credential_id: Annotated[
+        uuid.UUID, Path(description="ID of one of the caller's own security keys, from `GET /mfa/status`.")
+    ],
     db: Session = Depends(get_db),
     auth_user: AuthenticatedUser = Depends(get_current_user),
 ) -> None:

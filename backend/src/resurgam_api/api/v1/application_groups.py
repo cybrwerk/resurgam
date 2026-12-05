@@ -1,7 +1,8 @@
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api.auth.dependency import get_current_user
@@ -233,7 +234,9 @@ def list_application_groups(
 
 @router.get("/{group_id}", response_model=ApplicationGroupOut)
 def get_application_group(
-    group_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
+    group_id: Annotated[uuid.UUID, Path(description="Application Group ID.")],
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(get_current_user),
 ) -> ApplicationGroupOut:
     """One application group with its members. Any authenticated user with a role for its customer (404 otherwise)."""
     return _out(db, _get_group_or_404(db, group_id, user))
@@ -241,7 +244,7 @@ def get_application_group(
 
 @router.patch("/{group_id}", response_model=ApplicationGroupOut)
 def update_application_group(
-    group_id: uuid.UUID,
+    group_id: Annotated[uuid.UUID, Path(description="Application Group ID.")],
     body: ApplicationGroupUpdateRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -324,7 +327,7 @@ def update_application_group(
 
 @router.delete("/{group_id}", status_code=204)
 def delete_application_group(
-    group_id: uuid.UUID,
+    group_id: Annotated[uuid.UUID, Path(description="Application Group ID.")],
     request: Request,
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),

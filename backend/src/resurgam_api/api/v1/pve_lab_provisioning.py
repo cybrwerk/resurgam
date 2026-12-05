@@ -78,6 +78,8 @@ from resurgam_api.schemas.lab_setup import PveNodeName
 
 router = APIRouter(prefix="/pve-clusters", tags=["pve-clusters"])
 
+_CLUSTER_ID = Path(description="PVE cluster ID in RESURGAM, as listed by `GET /pve-clusters`.")
+
 _require_platform_admin = require_role(RoleKey.PLATFORM_ADMIN)
 
 SSH_CONNECT_TIMEOUT_SECONDS = 15.0
@@ -197,7 +199,7 @@ def download_lab_artifact(
 
 @router.get("/{cluster_id}/lab-setup/nodes/{node}/ssh-target", response_model=SshTargetOut)
 def get_lab_ssh_target(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     node: Annotated[str, Path(pattern=r"^[A-Za-z0-9]([A-Za-z0-9\-]*[A-Za-z0-9])?$", description="PVE node name.")],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -219,7 +221,7 @@ def get_lab_ssh_target(
 
 @router.post("/{cluster_id}/lab-setup/ssh/host-key", response_model=SshHostKeyOut)
 def get_lab_ssh_host_key(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     body: SshHostKeyRequest,
     db: Session = Depends(get_db),
     _user=Depends(_require_platform_admin),
@@ -304,7 +306,7 @@ def _ensure_no_running_job(db: Session, cluster_id: uuid.UUID) -> None:
 
 @router.post("/{cluster_id}/lab-setup/agent-install-jobs", response_model=LabSetupJobOut, status_code=202)
 def start_lab_agent_install_job(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     body: LabAgentInstallJobRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -474,7 +476,7 @@ def _check_target(cluster, settings: Settings, trust, token, *, node: str, stora
 
 @router.post("/{cluster_id}/lab-setup/template-build-jobs", response_model=LabSetupJobOut, status_code=202)
 def start_lab_template_build_job(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     body: LabTemplateBuildJobRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -600,8 +602,8 @@ def start_lab_template_build_job(
 
 @router.get("/{cluster_id}/lab-setup/jobs/{job_id}", response_model=LabSetupJobOut)
 def get_lab_setup_job(
-    cluster_id: uuid.UUID,
-    job_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
+    job_id: Annotated[uuid.UUID, Path(description="Setup job ID, as returned when the job was started.")],
     db: Session = Depends(get_db),
     _user=Depends(_require_platform_admin),
 ) -> LabSetupJobOut:
@@ -648,7 +650,7 @@ def _peek_uplink_address(db: Session, cluster: PveCluster) -> str | None:
 
 @router.get("/{cluster_id}/lab-setup/template-build-script", response_model=LabTemplateBuildScriptOut)
 def get_lab_template_build_script(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     node: Annotated[PveNodeName, Query(description="Node to build the template on.")],
     storage: Annotated[
         str,
@@ -707,7 +709,7 @@ def get_lab_template_build_script(
 
 @router.get("/{cluster_id}/lab-setup/next-vmid", response_model=NextVmidOut)
 def get_lab_next_vmid(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, _CLUSTER_ID],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),

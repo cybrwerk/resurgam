@@ -1,7 +1,8 @@
 import uuid
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api.auth.dependency import require_role
@@ -98,7 +99,9 @@ def list_credentials(db: Session = Depends(get_db), _user=Depends(_require_platf
 
 @router.post("/{secret_reference_id}/rotate", response_model=CredentialOut)
 def rotate_credential(
-    secret_reference_id: uuid.UUID,
+    secret_reference_id: Annotated[
+        uuid.UUID, Path(description="The credential's `secret_reference_id`, as listed by `GET /credentials`.")
+    ],
     body: RotateCredentialRequest,
     request: Request,
     db: Session = Depends(get_db),

@@ -1,8 +1,9 @@
 import csv
 import io
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Path, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
@@ -27,6 +28,8 @@ from resurgam_api.schemas.customer import (
 _CSV_COLUMNS = ["name", "slug", "debitor_number", "match_code"]
 
 router = APIRouter(prefix="/customers", tags=["customers"])
+
+_CUSTOMER_ID = Path(description="Customer ID.")
 
 _require_platform_admin = require_role(RoleKey.PLATFORM_ADMIN)
 
@@ -245,7 +248,9 @@ def import_customers(
 
 @router.get("/{customer_id}", response_model=CustomerOut)
 def get_customer(
-    customer_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
+    customer_id: Annotated[uuid.UUID, _CUSTOMER_ID],
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(get_current_user),
 ) -> CustomerOut:
     """One customer. Any authenticated user; non-admins see only customers they hold a customer-scoped role for (404
     otherwise).
@@ -255,7 +260,7 @@ def get_customer(
 
 @router.patch("/{customer_id}", response_model=CustomerOut)
 def update_customer(
-    customer_id: uuid.UUID,
+    customer_id: Annotated[uuid.UUID, _CUSTOMER_ID],
     body: CustomerUpdateRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -327,7 +332,10 @@ def update_customer(
 
 @router.post("/{customer_id}/disable", response_model=CustomerOut)
 def disable_customer(
-    customer_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
+    customer_id: Annotated[uuid.UUID, _CUSTOMER_ID],
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(_require_platform_admin),
 ) -> CustomerOut:
     """Marks a customer as disabled. Its data, assignments and backups stay untouched; it is only flagged (and left
     out of active-customer views). Requires `platform_admin`; audited as `customer_disabled`.
@@ -344,7 +352,10 @@ def disable_customer(
 
 @router.post("/{customer_id}/enable", response_model=CustomerOut)
 def enable_customer(
-    customer_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user=Depends(_require_platform_admin)
+    customer_id: Annotated[uuid.UUID, _CUSTOMER_ID],
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(_require_platform_admin),
 ) -> CustomerOut:
     """Clears a customer's disabled flag. Requires `platform_admin`; audited as `customer_enabled`."""
     customer = db.get(Customer, customer_id)

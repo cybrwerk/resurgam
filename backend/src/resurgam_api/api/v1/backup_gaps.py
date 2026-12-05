@@ -4,8 +4,9 @@ gap."""
 
 import uuid
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy.orm import Session
 
 from resurgam_api.auth.dependency import get_current_user, require_role
@@ -309,7 +310,9 @@ def update_gap_thresholds(
 
 @router.post("/pve-clusters/{pve_cluster_id}/check", response_model=PveClusterGapCheckOut)
 def check_pve_cluster_now(
-    pve_cluster_id: uuid.UUID,
+    pve_cluster_id: Annotated[
+        uuid.UUID, Path(description="PVE cluster ID in RESURGAM, as listed by `GET /pve-clusters`.")
+    ],
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     user: AuthenticatedUser = Depends(_require_platform_admin),

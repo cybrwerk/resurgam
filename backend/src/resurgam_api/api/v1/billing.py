@@ -1,8 +1,9 @@
 import csv
 import io
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Path
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -112,7 +113,9 @@ def export_customer_billing(
 
 @router.get("/customers/{customer_id}", response_model=CustomerBillingOut)
 def get_customer_billing(
-    customer_id: uuid.UUID, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
+    customer_id: Annotated[uuid.UUID, Path(description="Customer ID.")],
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(get_current_user),
 ) -> CustomerBillingOut:
     """Billing estimate for one customer, computed live: protected VMs/CTs/hosts on primary datastores (per-unit
     fees) and estimated physical storage (per-GB fees, primary and offsite) priced with the customer's pricing

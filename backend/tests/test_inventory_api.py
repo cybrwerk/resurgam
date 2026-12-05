@@ -507,3 +507,27 @@ def test_cross_instance_tasks_endpoint_started_before_is_inclusive(client, platf
     )
     assert response.status_code == 200
     assert len(response.json()) == 1
+
+
+def test_sync_jobs_list_includes_a_same_pbs_sync_without_remote(client, platform_admin_headers, db_session):
+    """A sync between two datastores of one PBS has no remote; listing it used
+    to fail response validation (HTTP 500)."""
+    import uuid as uuid_module
+
+    from resurgam_api.models.sync import SyncJob
+
+    instance_id = _create_pbs_instance(client, platform_admin_headers)
+    db_session.add(
+        SyncJob(
+            pbs_instance_id=uuid_module.UUID(instance_id),
+            job_id="s-local",
+            remote_name=None,
+            remote_store="store1",
+            local_store_name="store2",
+        )
+    )
+    db_session.commit()
+
+    response = client.get(f"/api/v1/pbs-instances/{instance_id}/sync-jobs", headers=platform_admin_headers)
+    assert response.status_code == 200, response.text
+    assert response.json()[0]["remote_name"] is None

@@ -82,7 +82,9 @@ def _authenticate_api_token(token: str, request: Request, settings: Settings, db
 
 def get_current_user(
     request: Request,
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(
+        default=None, description="`Bearer <token>`: a login session token or a personal API token (`rsg_...`)."
+    ),
     settings: Settings = Depends(get_settings),
     db: Session = Depends(get_db),
 ) -> AuthenticatedUser:
@@ -126,7 +128,13 @@ def get_session_user(user: AuthenticatedUser = Depends(get_current_user)) -> Aut
 
 def get_session_or_enrollment_user(
     request: Request,
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(
+        default=None,
+        description=(
+            "`Bearer <token>`: a login session token, or the MFA enrollment token of a sign-in that "
+            "must set up MFA first. API tokens are not accepted."
+        ),
+    ),
     settings: Settings = Depends(get_settings),
     db: Session = Depends(get_db),
 ) -> AuthenticatedUser:

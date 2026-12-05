@@ -168,7 +168,7 @@ def _pairing_out(row: LabNodePairing, cluster: PveCluster, *, code: str | None =
 
 @admin_router.post("/{cluster_id}/lab-setup/pairings", response_model=LabNodePairingOut, status_code=201)
 def create_pairing(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, Path(description="PVE cluster ID in RESURGAM, as listed by `GET /pve-clusters`.")],
     body: LabNodePairingCreate,
     request: Request,
     db: Session = Depends(get_db),
@@ -242,8 +242,8 @@ def create_pairing(
 
 @admin_router.get("/{cluster_id}/lab-setup/pairings/{pairing_id}", response_model=LabNodePairingOut)
 def get_pairing(
-    cluster_id: uuid.UUID,
-    pairing_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, Path(description="PVE cluster ID in RESURGAM, as listed by `GET /pve-clusters`.")],
+    pairing_id: Annotated[uuid.UUID, Path(description="Pairing ID, as returned when the pairing was created.")],
     db: Session = Depends(get_db),
     _user=Depends(_require_platform_admin),
 ) -> LabNodePairingOut:
@@ -461,7 +461,7 @@ def find_agent_job(db: Session, cluster_id: uuid.UUID, job_id: uuid.UUID) -> Lab
 
 @admin_router.post("/{cluster_id}/lab-setup/agent-jobs", response_model=LabSetupJobOut, status_code=202)
 def start_agent_setup_job(
-    cluster_id: uuid.UUID,
+    cluster_id: Annotated[uuid.UUID, Path(description="PVE cluster ID in RESURGAM, as listed by `GET /pve-clusters`.")],
     body: LabAgentSetupJobCreate,
     request: Request,
     db: Session = Depends(get_db),
@@ -570,7 +570,8 @@ def _agent_job_or_404(db: Session, cluster: PveCluster, job_id: uuid.UUID) -> La
 
 @agent_router.get("/setup-jobs", response_model=list[LabAgentSetupJobOut])
 def agent_list_setup_jobs(
-    authorization: str | None = Header(default=None), db: Session = Depends(get_db)
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
+    db: Session = Depends(get_db),
 ) -> list[LabAgentSetupJobOut]:
     """`resurgam-lab-agent` (cluster token): template builds queued for this
     cluster, oldest first."""
@@ -586,7 +587,9 @@ def agent_list_setup_jobs(
 
 @agent_router.post("/setup-jobs/{job_id}/claim", status_code=204)
 def agent_claim_setup_job(
-    job_id: uuid.UUID, authorization: str | None = Header(default=None), db: Session = Depends(get_db)
+    job_id: Annotated[uuid.UUID, Path(description="Agent setup job ID, from `GET /lab-agent/setup-jobs`.")],
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
+    db: Session = Depends(get_db),
 ) -> None:
     """Marks a queued job as running on this agent. 409 if it is not queued."""
     cluster = _require_lab_agent(db, authorization)
@@ -600,9 +603,9 @@ def agent_claim_setup_job(
 
 @agent_router.post("/setup-jobs/{job_id}/progress", status_code=204)
 def agent_setup_progress(
-    job_id: uuid.UUID,
+    job_id: Annotated[uuid.UUID, Path(description="Agent setup job ID, from `GET /lab-agent/setup-jobs`.")],
     body: AgentSetupProgress,
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
     db: Session = Depends(get_db),
 ) -> None:
     """The step log so far (replaces the stored one). 409 once the job ended."""
@@ -618,9 +621,9 @@ def agent_setup_progress(
 
 @agent_router.post("/setup-jobs/{job_id}/status", status_code=204)
 def agent_setup_status(
-    job_id: uuid.UUID,
+    job_id: Annotated[uuid.UUID, Path(description="Agent setup job ID, from `GET /lab-agent/setup-jobs`.")],
     body: AgentSetupStatus,
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
     db: Session = Depends(get_db),
 ) -> None:
     """The outcome. On success the built template (`result.template_vmid`, which
@@ -683,7 +686,7 @@ _SETUP_ARTIFACT_PATH = Path(pattern=r"^resurgam-lab-prober$", description="The p
 @agent_router.get("/setup-artifacts/{name}", response_model=AgentSetupArtifactOut)
 def agent_setup_artifact(
     name: Annotated[str, _SETUP_ARTIFACT_PATH],
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> AgentSetupArtifactOut:
@@ -701,7 +704,7 @@ def agent_setup_artifact(
 )
 def agent_setup_artifact_file(
     name: Annotated[str, _SETUP_ARTIFACT_PATH],
-    authorization: str | None = Header(default=None),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):

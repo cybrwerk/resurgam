@@ -36,6 +36,10 @@ PBS 4.2 (2026-12-03):
 - **Instant Recovery "Move to storage" shows a percent** per disk, read from PVE's move task.
 - **Guest-exec indexing after a backup** books the job against the snapshot that backup made, not
   a newer one, when the lab agent relays the trigger late.
+- **PBS sync jobs between two datastores of the same PBS** (no remote) no longer break
+  `GET /pbs-instances/{id}/sync-jobs` with HTTP 500. `GET /audit-events?actor_user_id=` with a value
+  that is not a user ID is now a 422 instead of a database error.
+- **API docs**: every response field and every query/path parameter now has a description in /docs.
 - **API token expiry and the PVE 9.3 token policy** (ADR 0037): PVE 9.3 can require API tokens to expire
   (datacenter "API token policy"). Under such a policy, "Let RESURGAM create its own token" failed ("the
   datacenter token policy requires an expiration date").
