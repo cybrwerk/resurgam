@@ -1515,3 +1515,71 @@ def test_index_rows_name_the_archive_each_entry_belongs_to():
         ("etc.pxar", "/etc.pxar.didx"),
         ("etc.pxar", "/etc.pxar.didx/fstab"),
     ]
+
+
+def test_run_index_job_vm_retries_when_the_restore_vm_is_unreachable(
+    client, platform_admin_headers, db_session, test_settings, monkeypatch
+):
+    """Seen live after hours of one VM walk: `proxmox-file-restore` answered
+    "client error (Connect)" once and the whole job failed. The next call
+    starts a new restore VM, so the same path is tried again."""
+    from resurgam_worker.pbs_client.errors import PbsCommandFailedError
+    from resurgam_worker.pbs_client.models import FileRestoreEntryType, FileRestoreListEntry
+
+    from resurgam_api.filerestore import browse
+    from resurgam_api.worker import file_index_worker
+    from resurgam_api.worker.file_index_worker import _run_index_job
+
+    customer_id, group_id, snapshot_id = _setup_group(
+        client, platform_admin_headers, db_session, monkeypatch, backup_type="vm", backup_id="207"
+    )
+    job = _make_index_job(db_session, group_id, snapshot_id, customer_id, status="running")
+    calls = []
+
+    def fake_list_path(repository, snapshot, path, **kw):
+        calls.append(path)
+        if path == "/" and calls.count("/") == 1:
+            raise PbsCommandFailedError(["/usr/bin/proxmox-file-restore"], 0, "client error (Connect)")
+        if path == "/":
+            return [FileRestoreListEntry(path="/a.txt", name="a.txt", type=FileRestoreEntryType.FILE, leaf=True)]
+        return []
+
+    monkeypatch.setattr(browse.file_restore, "list_path", fake_list_path)
+    monkeypatch.setattr(file_index_worker, "_VM_LIST_CONNECT_RETRY_DELAY_SECONDS", 0.0)
+    fast_settings = test_settings.model_copy(update={"file_index_worker_vm_call_delay_seconds": 0.0})
+
+    _run_index_job(db_session, fast_settings, job)
+
+    db_session.refresh(job)
+    assert job.status == "completed"
+    assert calls == ["/", "/"]
+
+
+def test_run_index_job_vm_fails_when_the_restore_vm_stays_unreachable(
+    client, platform_admin_headers, db_session, test_settings, monkeypatch
+):
+    from resurgam_worker.pbs_client.errors import PbsCommandFailedError
+
+    from resurgam_api.filerestore import browse
+    from resurgam_api.worker import file_index_worker
+    from resurgam_api.worker.file_index_worker import _run_index_job
+
+    customer_id, group_id, snapshot_id = _setup_group(
+        client, platform_admin_headers, db_session, monkeypatch, backup_type="vm", backup_id="208"
+    )
+    job = _make_index_job(db_session, group_id, snapshot_id, customer_id, status="running")
+    calls = []
+
+    def fake_list_path(repository, snapshot, path, **kw):
+        calls.append(path)
+        raise PbsCommandFailedError(["/usr/bin/proxmox-file-restore"], 0, "client error (Connect)")
+
+    monkeypatch.setattr(browse.file_restore, "list_path", fake_list_path)
+    monkeypatch.setattr(file_index_worker, "_VM_LIST_CONNECT_RETRY_DELAY_SECONDS", 0.0)
+
+    _run_index_job(db_session, test_settings, job)
+
+    db_session.refresh(job)
+    assert job.status == "failed"
+    assert job.error_code == "pbs_error"
+    assert len(calls) == 1 + file_index_worker._VM_LIST_CONNECT_RETRIES

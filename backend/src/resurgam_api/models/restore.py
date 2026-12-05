@@ -121,8 +121,9 @@ class RestorePlan(Base, UUIDPrimaryKeyMixin, CreatedAtMixin):
     network_mode: Mapped[str] = mapped_column(String(20), nullable=False)
     network_bridge: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
-    # Only ever changes the *wording* of the generated instruction text
-    # (whether it includes a "to start manually" line) -- never executes.
+    # Guided execution starts the restored guest itself once the restore
+    # task has finished (api/v1/restore_execution.py); the generated manual
+    # instructions include the matching "start" line.
     start_after_restore: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     network_danger_acknowledged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # PVE 9.3+ (restore/identity.py): the operator opted in to overwriting a

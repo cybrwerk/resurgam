@@ -218,7 +218,9 @@ def create_restore_plan(
 
     checks = [
         check_vmid(guests_result.guests, body.target_vmid, body.vmid_intent, vmid_result),
-        check_storage_capacity(storages_result.storages, body.target_storage),
+        check_storage_capacity(
+            storages_result.storages, body.target_storage, allowed_storages=cluster.allowed_target_storages
+        ),
         check_name_conflict(guests_result.guests, temp_name),
         classify_network_risk(cluster.restore_network_rules, body.network_mode, body.network_bridge),
     ]
@@ -422,7 +424,9 @@ def recheck_restore_plan(
 
     checks = [
         check_vmid(guests_result.guests, plan.target_vmid, RestorePlanVmidIntent(plan.vmid_intent), vmid_result),
-        check_storage_capacity(storages_result.storages, plan.target_storage),
+        check_storage_capacity(
+            storages_result.storages, plan.target_storage, allowed_storages=cluster.allowed_target_storages
+        ),
         check_name_conflict(guests_result.guests, plan.temp_name),
         classify_network_risk(
             cluster.restore_network_rules, RestorePlanNetworkMode(plan.network_mode), plan.network_bridge

@@ -43,11 +43,25 @@ def check_vmid(
 
 
 def check_storage_capacity(
-    storages: list[RemoteStorage], storage_id: str, min_free_bytes: int | None = None
+    storages: list[RemoteStorage],
+    storage_id: str,
+    min_free_bytes: int | None = None,
+    allowed_storages: list[str] | None = None,
 ) -> CheckEntry:
     """Manifest §11.1: "Zielkapazität" -- the target storage exists, is
     active, and (when a minimum is known) has enough free space.
+
+    `allowed_storages` is the cluster's `allowed_target_storages`: when it is
+    a non-empty list, any other storage fails the check (manifest §6.2). An
+    empty list or `None` allows every storage.
     """
+    if allowed_storages and storage_id not in allowed_storages:
+        return _entry(
+            "storage_capacity",
+            "fail",
+            f"Storage '{storage_id}' is not an allowed restore target for this PVE cluster "
+            f"(allowed: {', '.join(allowed_storages)}).",
+        )
     storage = next((s for s in storages if s.storage == storage_id), None)
     if storage is None:
         return _entry("storage_capacity", "fail", f"Storage '{storage_id}' was not found on this node.")

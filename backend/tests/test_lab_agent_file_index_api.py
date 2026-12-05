@@ -217,6 +217,30 @@ def test_backup_completed_creates_pending_job(client, platform_admin_headers, db
     assert db_session.query(FileIndexJob).filter_by(backup_group_id=group_id).count() == 1
 
 
+def test_backup_completed_uses_the_snapshot_of_that_backup_not_a_newer_one(
+    client, platform_admin_headers, db_session, monkeypatch
+):
+    from resurgam_api.api.v1 import lab_agent as lab_agent_module
+    from resurgam_api.models.file_index_job import FileIndexJob
+
+    _customer_id, _datastore_id, group_id = _setup_vm_group(
+        client, platform_admin_headers, db_session, monkeypatch, backup_id="310"
+    )
+    cluster_id = _create_cluster(client, platform_admin_headers)
+    _set_guest_exec_live(client, platform_admin_headers, group_id, cluster_id)
+    this_backup = _add_snapshot(db_session, group_id, datetime(2026, 9, 22, 10, 0, tzinfo=UTC))
+    _add_snapshot(db_session, group_id, datetime(2026, 9, 22, 12, 0, tzinfo=UTC))
+
+    monkeypatch.setattr(lab_agent_module, "sync_datastore_inventory", lambda *a, **kw: None)
+    response = client.post(
+        "/api/v1/lab-agent/backup-completed",
+        json={"vmid": 310, "node": "pve1", "at": "2026-09-22T10:20:00Z"},  # relayed after the 12:00 backup
+        headers=_agent_headers(client, platform_admin_headers, cluster_id),
+    )
+    assert response.status_code == 204
+    assert db_session.query(FileIndexJob).filter_by(backup_group_id=group_id).one().backup_snapshot_id == this_backup
+
+
 # --- shared job trio: GET /file-index-jobs, POST .../claim, .../entries, .../status ---
 
 

@@ -23,6 +23,19 @@ PBS 4.2 (2026-12-03):
   at the next checkpoint of a running scheduled job (minutes instead of hours on large VMs).
 - **Recovery Evidence PDF**: dates and times read `2026-12-03 11:27 UTC` instead of
   `2026-12-03 11:27:53.419450+00:00`.
+- **File indexing of VMs is much faster.** Each directory looked up the group's previous entries
+  without a fitting index, a full table scan (4.2 s per directory on a 6.2M-row index, 5-9 hours for
+  a 229k-file VM). It now uses the snapshot/path index (45 ms). If the `proxmox-file-restore`
+  helper VM stops answering mid-walk ("client error (Connect)"), the directory is tried again
+  instead of failing the job.
+- **Allowed restore storages are enforced.** A PVE cluster's `allowed_target_storages` was stored
+  but not checked. A restore plan or Instant Recovery to another storage now fails its storage
+  check, and the Restore Center only offers allowed storages. Empty list = every storage.
+- **Cancelling a YARA scan takes effect sooner**: also while disks are mapped and the helper VM
+  boots, not only once it is scanning. Needs the lab agent update.
+- **Instant Recovery "Move to storage" shows a percent** per disk, read from PVE's move task.
+- **Guest-exec indexing after a backup** books the job against the snapshot that backup made, not
+  a newer one, when the lab agent relays the trigger late.
 - **API token expiry and the PVE 9.3 token policy** (ADR 0037): PVE 9.3 can require API tokens to expire
   (datacenter "API token policy"). Under such a policy, "Let RESURGAM create its own token" failed ("the
   datacenter token policy requires an expiration date").

@@ -462,6 +462,8 @@ export interface InstantRecoveryMoveDisk {
   status: "pending" | "running" | "done" | "failed";
   upid: string | null;
   error: string | null;
+  /** 0-100 from PVE's move task log; null until PVE reports it. */
+  percent?: number | null;
 }
 
 export interface InstantRecoveryState {

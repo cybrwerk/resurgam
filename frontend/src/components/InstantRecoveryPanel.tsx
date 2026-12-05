@@ -151,7 +151,9 @@ export function InstantRecoveryPanel({ plan, onChange }: InstantRecoveryPanelPro
             <li key={disk.slot}>
               <StatusBadge
                 tone={disk.status === "done" ? "ok" : disk.status === "failed" ? "danger" : disk.status === "running" ? "info" : "unknown"}
-                label={`${disk.slot}: ${t(`instantRecovery.move_${disk.status}`)}`}
+                label={`${disk.slot}: ${t(`instantRecovery.move_${disk.status}`)}${
+                  disk.status === "running" && disk.percent != null ? ` ${Math.floor(disk.percent)} %` : ""
+                }`}
               />
               {disk.error && <span className="mutedText"> {disk.error}</span>}
             </li>
