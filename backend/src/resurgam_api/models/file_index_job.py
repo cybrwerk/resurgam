@@ -105,6 +105,10 @@ class FileIndexJob(Base, UUIDPrimaryKeyMixin, CreatedAtMixin):
     # on `file_index_entries`'s (file_index_job_id, path) unique
     # constraint to no-op re-inserts already written before the pause.
     pending_paths: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    # How often the stale-job sweep put this job back in the queue after
+    # its worker stopped heartbeating (restart, update, crash). Capped so a
+    # directory that kills the worker every time can't loop forever.
+    interrupted_resumes: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
     cancel_requested: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     error_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
