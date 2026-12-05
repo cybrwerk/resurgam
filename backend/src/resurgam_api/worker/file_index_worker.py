@@ -19,7 +19,8 @@ legitimately `paused` for hours (its customer's time window closed for
 most of the day) or `pending` again after a self-imposed per-run
 directory-visit checkpoint (VM path). Staleness is instead a heartbeat
 timeout (`_sweep_stale_index_jobs`) -- only a heartbeat that stops
-advancing means the worker crashed mid-job.
+advancing means the worker crashed mid-job (or was restarted); such a job
+is resumed from its checkpoint a few times before it fails.
 
 `run_forever`'s periodic sweep also purges expired `ReportHistory` rows
 (`_sweep_expired_report_history`) on the same cadence as file-index
@@ -123,7 +124,25 @@ def _claim_next_index_job(db: Session) -> uuid.UUID | None:
     return job.id
 
 
+# How often a job whose worker stopped heartbeating is put back in the queue
+# before the sweep gives up on it (see `_sweep_stale_index_jobs`).
+MAX_INTERRUPTED_RESUMES = 3
+
+
 def _sweep_stale_index_jobs(db: Session, settings: Settings) -> None:
+    """A job whose heartbeat stopped lost its worker: a crash, a restart or
+    an appliance update (0.3.4 live test: a VM job 175k entries into its walk
+    failed because the update restarted the worker).
+
+    An `external_mount` job is put back to `pending` instead, up to
+    `MAX_INTERRUPTED_RESUMES` times: its checkpoint is safe to resume. A VM
+    walk commits `pending_paths` in the same transaction as each directory's
+    rows, so the directory that was running is simply listed again; CT/host
+    re-reads its catalog and the (job, path) unique constraint skips rows
+    already written. After the last resume -- likely a directory that kills
+    the worker every time -- the job fails as before. Guest-exec jobs belong
+    to the lab agent and still fail at once.
+    """
     now = datetime.now(UTC)
     cutoff = now - timedelta(seconds=settings.file_index_worker_heartbeat_timeout_seconds)
     stale_jobs = (
@@ -137,14 +156,32 @@ def _sweep_stale_index_jobs(db: Session, settings: Settings) -> None:
         .all()
     )
     for job in stale_jobs:
-        job.status = "failed"
-        job.error_code = "worker_heartbeat_timeout"
-        job.error_message = "Worker heartbeat timed out -- the process likely crashed mid-run."
-        job.completed_at = now
+        if job.file_index_method == "external_mount" and job.interrupted_resumes < MAX_INTERRUPTED_RESUMES:
+            job.interrupted_resumes += 1
+            job.status = "pending"
+            job.paused_at = None
+            logger.warning(
+                "file_index_job %s: worker stopped heartbeating, resuming from its checkpoint (%d of %d)",
+                job.id,
+                job.interrupted_resumes,
+                MAX_INTERRUPTED_RESUMES,
+            )
+            action = "file_index_job_resumed"
+        else:
+            job.status = "failed"
+            job.error_code = "worker_heartbeat_timeout"
+            job.error_message = (
+                "Worker heartbeat timed out -- the process likely crashed mid-run."
+                if job.interrupted_resumes == 0
+                else f"Worker heartbeat timed out again after {job.interrupted_resumes} resumes -- "
+                "the job stopped the worker every time and was given up."
+            )
+            job.completed_at = now
+            action = "file_index_job_failed"
         db.add(
             AuditEvent(
                 actor_user_id=job.actor_user_id,
-                action="file_index_job_failed",
+                action=action,
                 target_type="file_index_job",
                 target_id=str(job.id),
                 correlation_id=job.correlation_id,
