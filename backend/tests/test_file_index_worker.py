@@ -222,15 +222,26 @@ def test_claim_next_index_job_also_claims_paused_jobs(client, platform_admin_hea
 # --- _sweep_stale_index_jobs -------------------------------------------------
 
 
-def test_sweep_stale_index_jobs_covers_running_and_paused_not_pending(
+def test_sweep_stale_index_jobs_resumes_running_and_paused_not_pending(
     client, platform_admin_headers, db_session, test_settings, monkeypatch
 ):
-    from resurgam_api.worker.file_index_worker import _sweep_stale_index_jobs
+    """0.3.4 live test: an appliance update restarted the worker 175k entries
+    into a VM walk, and the sweep failed the job although its checkpoint was
+    intact. A stale external_mount job now goes back to `pending`."""
+    from resurgam_api.models import AuditEvent
+    from resurgam_api.worker.file_index_worker import _claim_next_index_job, _sweep_stale_index_jobs
 
     customer_id, group_id, snapshot_id = _setup_group(client, platform_admin_headers, db_session, monkeypatch)
     stale_cutoff = datetime.now(UTC) - timedelta(seconds=test_settings.file_index_worker_heartbeat_timeout_seconds + 60)
     stale_running = _make_index_job(
-        db_session, group_id, snapshot_id, customer_id, status="running", last_heartbeat_at=stale_cutoff
+        db_session,
+        group_id,
+        snapshot_id,
+        customer_id,
+        status="running",
+        last_heartbeat_at=stale_cutoff,
+        entries_indexed=175_015,
+        pending_paths=["/drive-sata0.img.fidx/part/3/usr"],
     )
     stale_paused = _make_index_job(
         db_session, group_id, snapshot_id, customer_id, status="paused", last_heartbeat_at=stale_cutoff
@@ -242,15 +253,76 @@ def test_sweep_stale_index_jobs_covers_running_and_paused_not_pending(
 
     _sweep_stale_index_jobs(db_session, test_settings)
 
-    db_session.refresh(stale_running)
-    db_session.refresh(stale_paused)
-    db_session.refresh(fresh_running)
-    db_session.refresh(untouched_pending)
-    assert stale_running.status == "failed"
-    assert stale_running.error_code == "worker_heartbeat_timeout"
-    assert stale_paused.status == "failed"
+    for job in (stale_running, stale_paused, fresh_running, untouched_pending):
+        db_session.refresh(job)
+    assert stale_running.status == "pending"
+    assert stale_running.interrupted_resumes == 1
+    assert stale_running.error_code is None
+    assert stale_running.pending_paths == ["/drive-sata0.img.fidx/part/3/usr"]
+    assert stale_running.entries_indexed == 175_015
+    assert stale_paused.status == "pending"
     assert fresh_running.status == "running"
     assert untouched_pending.status == "pending"
+    resumed = {e.target_id for e in db_session.query(AuditEvent).filter_by(action="file_index_job_resumed")}
+    assert resumed == {str(stale_running.id), str(stale_paused.id)}
+
+    # The resumed job is claimable again and keeps its checkpoint.
+    claimed = {_claim_next_index_job(db_session) for _ in range(3)}
+    assert stale_running.id in claimed
+
+
+def test_sweep_stale_index_jobs_gives_up_after_the_last_resume(
+    client, platform_admin_headers, db_session, test_settings, monkeypatch
+):
+    from resurgam_api.worker.file_index_worker import MAX_INTERRUPTED_RESUMES, _sweep_stale_index_jobs
+
+    customer_id, group_id, snapshot_id = _setup_group(client, platform_admin_headers, db_session, monkeypatch)
+    stale_cutoff = datetime.now(UTC) - timedelta(seconds=test_settings.file_index_worker_heartbeat_timeout_seconds + 60)
+    job = _make_index_job(
+        db_session,
+        group_id,
+        snapshot_id,
+        customer_id,
+        status="running",
+        last_heartbeat_at=stale_cutoff,
+        interrupted_resumes=MAX_INTERRUPTED_RESUMES,
+    )
+
+    _sweep_stale_index_jobs(db_session, test_settings)
+
+    db_session.refresh(job)
+    assert job.status == "failed"
+    assert job.error_code == "worker_heartbeat_timeout"
+    assert f"after {MAX_INTERRUPTED_RESUMES} resumes" in job.error_message
+    assert job.completed_at is not None
+
+
+def test_sweep_stale_index_jobs_still_fails_guest_exec_jobs(
+    client, platform_admin_headers, db_session, test_settings, monkeypatch
+):
+    """Guest-exec jobs belong to the lab agent; the worker can't resume them."""
+    from resurgam_api.worker.file_index_worker import _sweep_stale_index_jobs
+
+    customer_id, group_id, snapshot_id = _setup_group(client, platform_admin_headers, db_session, monkeypatch)
+    stale_cutoff = datetime.now(UTC) - timedelta(seconds=test_settings.file_index_worker_heartbeat_timeout_seconds + 60)
+    job = _make_index_job(
+        db_session,
+        group_id,
+        snapshot_id,
+        customer_id,
+        status="running",
+        last_heartbeat_at=stale_cutoff,
+        file_index_method="guest_exec_live",
+        guest_exec_target_vmid=116,
+        guest_exec_target_node="pve1",
+    )
+
+    _sweep_stale_index_jobs(db_session, test_settings)
+
+    db_session.refresh(job)
+    assert job.status == "failed"
+    assert job.error_code == "worker_heartbeat_timeout"
+    assert job.interrupted_resumes == 0
 
 
 # --- CT/host dispatch --------------------------------------------------------
