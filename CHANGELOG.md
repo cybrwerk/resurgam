@@ -4,10 +4,12 @@ Release notes for RESURGAM appliance releases. One `## <version>` section per re
 first -- `appliance/release/build-bundle.sh` copies the section for the version in `VERSION` into
 the signed update bundle, where the appliance's Updates page shows it before you apply it.
 
-## Unreleased
+## 0.3.4
 
 PVE 9.3 API token policy support, plus fixes from the full function test of 0.3.3 against PVE 9.3.1 and
-PBS 4.2 (2026-12-03):
+PBS 4.2 (2026-12-03). Update from 0.3.3 in System Settings -> Updates (upload the bundle, or let the
+update source find it on GitHub). Then update the lab agent on the lab node (YARA scan cancel) and
+re-import the Zabbix template (revision 0.3-7).
 
 - **No more HTTP 500 for long secrets.** bcrypt 5 refuses input over 72 bytes. A local or break-glass
   login with a longer password now gets the normal "wrong password" answer, and setting such a
