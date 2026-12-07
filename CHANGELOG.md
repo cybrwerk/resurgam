@@ -12,6 +12,10 @@ the signed update bundle, where the appliance's Updates page shows it before you
   still counts as the last GC run. Zabbix gets a separate "ended with warnings" trigger at Warning
   priority (template revision 0.3-8; re-import it). Tasks the Collector still sees on the PBS are
   re-classified at the next sync.
+- **3-2-1: pruned backups no longer count as "not copied".** The offsite check counted every
+  backup RESURGAM had ever seen, including ones PBS had pruned long ago: a workload with 24
+  backups on PBS showed 695 uncopied ones, and the lag could be measured from a backup that no
+  longer exists. Only backups PBS still lists count now. Found in a live PBS-to-PBS sync test.
 - **Recovery Evidence: client-side encryption per workload.** The encryption section used to cover
   only TLS to the PBS. It now also lists, per workload, whether its newest backup is encrypted,
   signed only or not encrypted, the key fingerprint, and whether RESURGAM's key store holds that

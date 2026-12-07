@@ -20,7 +20,7 @@ from __future__ import annotations
 import re
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import Enum
 
 from sqlalchemy import select
@@ -458,17 +458,28 @@ def offsite_severity(
     return None
 
 
+# A snapshot PBS listed in the group's last sync carries that sync's
+# timestamp; older `last_synced_at` means PBS pruned it (ADR 0035).
+_LISTED_TOLERANCE = timedelta(minutes=1)
+
+
 def _snapshot_times(db: Session, groups: list[BackupGroup]) -> dict[uuid.UUID, list[datetime]]:
-    """Snapshot times per group, oldest first, in one query."""
-    ids = list({g.id for g in groups})
-    if not ids:
+    """Times of the snapshots PBS still has, per group, oldest first, in one
+    query. The Collector keeps rows of pruned snapshots (ADR 0006); counting
+    them would report backups as "not copied" that no longer exist -- a
+    group with 24 backups on PBS showed 695 uncopied."""
+    synced_at = {g.id: g.last_synced_at for g in groups}
+    if not synced_at:
         return {}
     rows = db.execute(
-        select(BackupSnapshot.backup_group_id, BackupSnapshot.snapshot_time)
-        .where(BackupSnapshot.backup_group_id.in_(ids))
+        select(BackupSnapshot.backup_group_id, BackupSnapshot.snapshot_time, BackupSnapshot.last_synced_at)
+        .where(BackupSnapshot.backup_group_id.in_(list(synced_at)))
         .order_by(BackupSnapshot.backup_group_id, BackupSnapshot.snapshot_time)
     ).all()
     times: dict[uuid.UUID, list[datetime]] = {}
-    for group_id, snapshot_time in rows:
+    for group_id, snapshot_time, snapshot_synced_at in rows:
+        group_synced_at = synced_at[group_id]
+        if group_synced_at is not None and snapshot_synced_at < group_synced_at - _LISTED_TOLERANCE:
+            continue
         times.setdefault(group_id, []).append(snapshot_time)
     return times
