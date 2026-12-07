@@ -829,3 +829,99 @@ def test_report_includes_encryption_attestation(client, platform_admin_headers, 
     assert instances[0]["tls_trust_mode"] == "fingerprint"
     assert instances[0]["tls_fingerprint_masked"] is not None
     assert instances[0]["tls_fingerprint_masked"] != instance.tls_fingerprint_sha256  # masked, not raw
+
+
+def test_report_attests_client_side_encryption_per_workload(client, platform_admin_headers, db_session, monkeypatch):
+    """EncryptionAttestationOut used to cover TLS only (0.3.3 function test)."""
+    from resurgam_api.models.encryption_key import EncryptionKey
+    from resurgam_api.models.inventory import BackupGroup, BackupSnapshot
+    from resurgam_api.models.secrets import SecretPurpose, SecretReference
+
+    customer_id, group_id, snapshot_id = _setup_customer_with_group(
+        client, platform_admin_headers, db_session, monkeypatch
+    )
+    datastore_id = db_session.get(BackupGroup, group_id).datastore_id
+    stored, missing = "aa:" * 31 + "aa", "bb:" * 31 + "bb"
+    ref = SecretReference(
+        reference_key="test/encryption-key", description="test key", purpose=SecretPurpose.PBS_ENCRYPTION_KEY
+    )
+    db_session.add(ref)
+    db_session.flush()
+    db_session.add(EncryptionKey(fingerprint=stored, keyfile_secret_ref_id=ref.id))
+
+    snapshot = db_session.get(BackupSnapshot, snapshot_id)
+    snapshot.crypt_mode, snapshot.key_fingerprint = "encrypt", stored
+    lost_key = _create_group(db_session, datastore_id, customer_id, backup_id="101")
+    db_session.add(
+        BackupSnapshot(
+            backup_group_id=lost_key, snapshot_time=datetime.now(UTC), crypt_mode="encrypt", key_fingerprint=missing
+        )
+    )
+    # Only the newest backup counts: an older encrypted one does not make the workload "encrypted".
+    plain = _create_group(db_session, datastore_id, customer_id, backup_id="102")
+    db_session.add(
+        BackupSnapshot(
+            backup_group_id=plain,
+            snapshot_time=datetime.now(UTC) - timedelta(days=1),
+            crypt_mode="encrypt",
+            key_fingerprint=stored,
+        )
+    )
+    db_session.add(BackupSnapshot(backup_group_id=plain, snapshot_time=datetime.now(UTC), crypt_mode="none"))
+    _create_group(db_session, datastore_id, customer_id, backup_id="103")  # never backed up
+    db_session.commit()
+
+    response = client.get(
+        f"/api/v1/reporting/recovery-evidence?customer_id={customer_id}", headers=platform_admin_headers
+    )
+    assert response.status_code == 200
+    attestation = response.json()["encryption_attestation"]
+    by_id = {w["backup_group_id"]: w for w in attestation["workloads"]}
+    assert by_id[str(group_id)]["crypt_mode"] == "encrypt"
+    assert by_id[str(group_id)]["key_in_key_store"] is True
+    assert by_id[str(group_id)]["key_fingerprint_masked"] == "aaaaaaaaaaaa...aaaaaaaaaaaa"
+    assert by_id[str(lost_key)]["key_in_key_store"] is False
+    assert by_id[str(plain)]["crypt_mode"] == "none"
+    assert by_id[str(plain)]["key_in_key_store"] is None
+    assert (attestation["encrypted_workloads"], attestation["unencrypted_workloads"]) == (2, 1)
+    assert (attestation["unknown_workloads"], attestation["keys_missing"]) == (1, 1)
+
+
+def test_report_shows_the_capacity_forecast_of_the_customers_datastores(
+    client, platform_admin_headers, db_session, monkeypatch
+):
+    from resurgam_api.models.inventory import BackupGroup
+    from resurgam_api.models.usage import UsageMeasurement
+
+    customer_id, group_id, _ = _setup_customer_with_group(client, platform_admin_headers, db_session, monkeypatch)
+    datastore_id = db_session.get(BackupGroup, group_id).datastore_id
+    gib = 1024**3
+    now = datetime.now(UTC)
+    for day in range(10, -1, -1):  # 10 GiB more every day, 100 GiB free today
+        used = 500 * gib - day * 10 * gib
+        db_session.add(
+            UsageMeasurement(
+                datastore_id=datastore_id,
+                captured_at=now - timedelta(days=day),
+                used_bytes=used,
+                available_bytes=1000 * gib - used - 400 * gib,
+                total_bytes=1000 * gib,
+            )
+        )
+    db_session.commit()
+
+    response = client.get(
+        f"/api/v1/reporting/recovery-evidence?customer_id={customer_id}", headers=platform_admin_headers
+    )
+    assert response.status_code == 200
+    [entry] = response.json()["capacity"]
+    assert entry["datastore_name"] == "store-acme"
+    assert entry["used_percent"] == 50.0
+    assert entry["forecast_status"] == "growing"
+    assert round(entry["days_until_full"]) == 10
+    assert "used_bytes" not in entry and "available_bytes" not in entry  # shared datastores: no byte amounts
+
+    pdf = client.get(
+        f"/api/v1/reporting/recovery-evidence/pdf?customer_id={customer_id}", headers=platform_admin_headers
+    )
+    assert pdf.status_code == 200

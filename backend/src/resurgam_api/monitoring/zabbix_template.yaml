@@ -29,7 +29,7 @@ zabbix_export:
         {$RESURGAM.GAPS.UNPROTECTED.MAX}. The offsite lag thresholds are set in RESURGAM (3-2-1 Gaps page).
       vendor:
         name: RESURGAM
-        version: 0.3-7
+        version: 0.3-8
       groups:
         - name: Templates/Applications
       items:
@@ -809,6 +809,14 @@ zabbix_export:
                   name: 'RESURGAM: Last {#TASK_TYPE} task on {#PBS_INSTANCE_NAME} failed'
                   priority: AVERAGE
                   description: 'The newest {#TASK_TYPE} task on this PBS ended with an error. RESURGAM -> Jobs shows the task and its log.'
+                  tags:
+                    - tag: scope
+                      value: notice
+                - uuid: 7f59c947fc634035afea3d7ad0ce70ea
+                  expression: 'last(/RESURGAM by HTTP/resurgam.job.status[{#PBS_INSTANCE_ID},{#TASK_TYPE}])="warning"'
+                  name: 'RESURGAM: Last {#TASK_TYPE} task on {#PBS_INSTANCE_NAME} ended with warnings'
+                  priority: WARNING
+                  description: 'The newest {#TASK_TYPE} task on this PBS finished, but PBS reported warnings (WARNINGS: n). RESURGAM -> Jobs shows the task and its log.'
                   tags:
                     - tag: scope
                       value: notice

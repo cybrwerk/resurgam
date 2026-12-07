@@ -44,7 +44,7 @@ export interface RequiredPrivilegesOut {
   default_token_name: string;
 }
 export type VerifyStatus = "ok" | "failed" | "none" | "unknown";
-export type TaskStatus = "ok" | "error" | "running" | "unknown";
+export type TaskStatus = "ok" | "warning" | "error" | "running" | "unknown";
 export type ProtectionStatus = "ok" | "warning" | "critical" | "unknown";
 export type ScopeType = "global" | "customer" | "pbs_instance" | "datastore" | "pve_cluster";
 
@@ -1797,8 +1797,31 @@ export interface PbsInstanceAttestationOut {
   tls_fingerprint_masked: string | null;
 }
 
+export interface WorkloadEncryptionOut {
+  backup_group_id: string;
+  workload_label: string;
+  crypt_mode: string | null;
+  key_fingerprint_masked: string | null;
+  key_in_key_store: boolean | null;
+}
+
 export interface EncryptionAttestationOut {
   instances: PbsInstanceAttestationOut[];
+  workloads: WorkloadEncryptionOut[];
+  encrypted_workloads: number;
+  unencrypted_workloads: number;
+  unknown_workloads: number;
+  keys_missing: number;
+}
+
+export interface DatastoreCapacityOut {
+  datastore_id: string;
+  datastore_name: string;
+  pbs_instance_name: string;
+  used_percent: number | null;
+  forecast_status: "growing" | "not_growing" | "insufficient_history" | "not_applicable" | "no_data";
+  days_until_full: number | null;
+  full_at: string | null;
 }
 
 export interface RestoreTestEvidenceEntryOut {
@@ -2071,6 +2094,7 @@ export interface RecoveryEvidenceReportOut {
   protection_level: ProtectionLevelOut;
   offsite_status: OffsiteStatusEntryOut[];
   three_two_one_one_zero: ThreeTwoOneOneZeroOut[];
+  capacity: DatastoreCapacityOut[];
   framework: boolean;
   section_controls: Record<string, FrameworkControlRef[]>;
 }

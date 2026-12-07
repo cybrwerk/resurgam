@@ -98,10 +98,66 @@ class PbsInstanceAttestationOut(BaseModel):
     )
 
 
+class WorkloadEncryptionOut(BaseModel):
+    backup_group_id: UUID = Field(description="The workload (backup group).")
+    workload_label: str = Field(description="Human-readable identifier for the workload, e.g. 'web-01 (104)'.")
+    crypt_mode: str | None = Field(
+        description="Client-side encryption of the workload's newest backup as PBS reports it: `encrypt` "
+        "(encrypted with a key only the client holds), `sign-only` (signed, not encrypted), `none`, `mixed` "
+        "(archives differ), or null when unknown (no backup, or not synced yet)."
+    )
+    key_fingerprint_masked: str | None = Field(
+        description="Fingerprint of the key that newest backup is encrypted with, shortened to its first and last "
+        "12 hex digits; null when not encrypted."
+    )
+    key_in_key_store: bool | None = Field(
+        description="Whether RESURGAM's key store holds that key (needed to restore or index the backup through "
+        "RESURGAM, ADR 0031); null when the backup is not encrypted."
+    )
+
+
+class DatastoreCapacityOut(BaseModel):
+    """Datastore-level only: a datastore may hold other tenants' backups too,
+    so the report shows percentages and the forecast, never byte amounts."""
+
+    datastore_id: UUID = Field(description="Datastore holding at least one of the customer's workloads.")
+    datastore_name: str = Field(description="Datastore name on its PBS.")
+    pbs_instance_name: str = Field(description="Display name of the PBS instance the datastore is on.")
+    used_percent: float | None = Field(
+        description="How full the datastore is, in percent of its total size; null without a usage measurement."
+    )
+    forecast_status: str = Field(
+        description="`growing` (a date is forecast), `not_growing` (net growth <= 0 over the last 30 days), "
+        "`insufficient_history` (fewer than 7 days of measurements), `not_applicable` (S3 datastore, a bucket "
+        "has no fixed size) or `no_data` (never measured)."
+    )
+    days_until_full: float | None = Field(
+        description="Days until the datastore is full at the net growth of the last 30 days; null unless "
+        "`forecast_status` is `growing`."
+    )
+    full_at: datetime | None = Field(description="The forecast date it is full; null unless `growing`.")
+
+
 class EncryptionAttestationOut(BaseModel):
     instances: list[PbsInstanceAttestationOut] = Field(
-        description="Transport-encryption (TLS) evidence for every PBS instance holding the customer's backups. "
-        "Says nothing about client-side backup encryption."
+        description="Transport-encryption (TLS) evidence for every PBS instance holding the customer's backups."
+    )
+    workloads: list[WorkloadEncryptionOut] = Field(
+        default_factory=list,
+        description="Client-side (at-rest) encryption of each workload's newest backup, sorted by workload.",
+    )
+    encrypted_workloads: int = Field(
+        default=0, description="Workloads whose newest backup is encrypted (`crypt_mode` `encrypt`)."
+    )
+    unencrypted_workloads: int = Field(
+        default=0, description="Workloads whose newest backup is not encrypted (`none` or `sign-only`)."
+    )
+    unknown_workloads: int = Field(
+        default=0,
+        description="Workloads without a backup, with mixed archives, or not synced since encryption tracking.",
+    )
+    keys_missing: int = Field(
+        default=0, description="Encrypted workloads whose key RESURGAM's key store does not hold."
     )
 
 
@@ -375,6 +431,11 @@ class RecoveryEvidenceReportOut(BaseModel):
         description="Offsite-copy status of each current workload at generation time."
     )
     three_two_one_one_zero: list[ThreeTwoOneOneZeroOut] = Field(description="One entry per leg of the 3-2-1-1-0 rule.")
+    capacity: list[DatastoreCapacityOut] = Field(
+        default_factory=list,
+        description="Fill level and capacity forecast of each datastore holding the customer's backups, at "
+        "generation time, sorted by datastore name.",
+    )
 
     framework: bool = Field(
         default=False, description="Whether the report was requested with `framework=true` (control references added)."

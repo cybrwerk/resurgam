@@ -1066,6 +1066,7 @@
     "started": "Started",
     "ended": "Ended",
     "taskStatusOk": "OK",
+    "taskStatusWarning": "Warnings",
     "taskStatusError": "Error",
     "taskStatusRunning": "Running",
     "taskStatusUnknown": "Unknown",
@@ -1289,7 +1290,32 @@
     "generatingPdfHint": "The report is being generated. This can take up to a minute for a long period; the download starts automatically.",
     "pdfFailed": "The PDF could not be generated. Try again.",
     "downloading": "Downloading…",
-    "offsiteNote": "Note"
+    "offsiteNote": "Note",
+    "clientEncryptionSummary": "Client-side encryption of each workload's newest backup: {{encrypted}} encrypted, {{unencrypted}} not encrypted, {{unknown}} unknown.",
+    "clientEncryptionKeysMissing": "{{count}} encrypted workload(s) use a key RESURGAM's key store does not hold. Keep that key safe elsewhere — without it the backups cannot be restored.",
+    "keyFingerprint": "Key fingerprint",
+    "keyInKeyStore": "Key in key store",
+    "cryptMode": {
+      "encrypt": "Encrypted",
+      "sign-only": "Signed only",
+      "none": "Not encrypted",
+      "mixed": "Mixed",
+      "unknown": "Unknown"
+    },
+    "capacity": "Capacity",
+    "noCapacity": "No datastores hold this customer's backups.",
+    "capacityIntro": "Datastore level: a datastore may also hold other backups, so only fill level and forecast are shown. The forecast uses the net growth of the last 30 days (new backups minus what pruning frees).",
+    "used": "Used",
+    "forecast": "Forecast",
+    "fullIn": "Full in",
+    "fullInDays": "{{days}} days ({{date}})",
+    "forecastStatus": {
+      "growing": "Growing",
+      "not_growing": "Not growing",
+      "insufficient_history": "Too little history",
+      "not_applicable": "S3 (no fixed size)",
+      "no_data": "Not measured"
+    }
   },
   "apiTokens": {
     "title": "API tokens",

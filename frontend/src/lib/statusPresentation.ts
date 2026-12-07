@@ -58,6 +58,8 @@ export function taskStatusPresentation(status: TaskStatus, t: TFunction): { tone
   switch (status) {
     case "ok":
       return { tone: "ok", label: t("tasks.taskStatusOk") };
+    case "warning":
+      return { tone: "warning", label: t("tasks.taskStatusWarning") };
     case "error":
       return { tone: "danger", label: t("tasks.taskStatusError") };
     case "running":

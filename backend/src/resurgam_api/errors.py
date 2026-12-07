@@ -4,7 +4,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from resurgam_api.schemas.errors import ErrorResponse
+from resurgam_api.schemas.errors import VALIDATION_ERROR_EXAMPLE, ErrorResponse
 
 logger = logging.getLogger("resurgam_api.errors")
 
@@ -92,3 +92,36 @@ def register_exception_handlers(app: FastAPI) -> None:
             correlation_id=correlation_id,
         )
         return JSONResponse(status_code=500, content=body.model_dump())
+
+
+def document_validation_errors(app: FastAPI) -> None:
+    """FastAPI documents every 422 as its own `HTTPValidationError`
+    (`{"detail": [...]}`), but `handle_validation_error` answers with
+    `ErrorResponse`. Rewrite the generated OpenAPI so /docs shows the body
+    clients really get (0.3.3 function test)."""
+    generate = app.openapi
+
+    def openapi() -> dict:
+        if app.openapi_schema:
+            return app.openapi_schema
+        schema = generate()
+        components = schema.setdefault("components", {}).setdefault("schemas", {})
+        components["ErrorResponse"] = ErrorResponse.model_json_schema(ref_template="#/components/schemas/{model}")
+        for path_item in schema.get("paths", {}).values():
+            for operation in path_item.values():
+                response = operation.get("responses", {}).get("422") if isinstance(operation, dict) else None
+                if response is None:
+                    continue
+                response["description"] = "Validation error: a path, query or body field is missing or invalid."
+                response["content"] = {
+                    "application/json": {
+                        "schema": {"$ref": "#/components/schemas/ErrorResponse"},
+                        "example": VALIDATION_ERROR_EXAMPLE,
+                    }
+                }
+        for unused in ("HTTPValidationError", "ValidationError"):
+            components.pop(unused, None)
+        app.openapi_schema = schema
+        return schema
+
+    app.openapi = openapi

@@ -81,6 +81,10 @@ FRAMEWORK_SECTION_CONTROLS: dict[str, list[FrameworkControlRef]] = {
         FrameworkControlRef(framework="ISO27001:2022", control="A.8.13", title="Information backup"),
         FrameworkControlRef(framework="SOC2", control="CC7.2", title="System monitoring"),
     ],
+    "capacity": [
+        FrameworkControlRef(framework="ISO27001:2022", control="A.8.6", title="Capacity management"),
+        FrameworkControlRef(framework="SOC2", control="A1.1", title="Capacity planning"),
+    ],
     "three_two_one_one_zero": [
         FrameworkControlRef(framework="ISO27001:2022", control="A.8.13", title="Information backup"),
         FrameworkControlRef(framework="SOC2", control="CC7.2", title="System monitoring"),

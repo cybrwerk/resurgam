@@ -49,7 +49,14 @@ function report(overrides: Partial<RecoveryEvidenceReportOut> = {}): RecoveryEvi
     verification_results: { summary: { ok: 0, failed: 0, none: 0, unknown: 0 }, entries: [] },
     failed_jobs: [],
     audit_trail: [],
-    encryption_attestation: { instances: [] },
+    encryption_attestation: {
+      instances: [],
+      workloads: [],
+      encrypted_workloads: 0,
+      unencrypted_workloads: 0,
+      unknown_workloads: 0,
+      keys_missing: 0,
+    },
     restore_test_evidence: [],
     management_summary: {
       traffic_light: "green",
@@ -67,6 +74,7 @@ function report(overrides: Partial<RecoveryEvidenceReportOut> = {}): RecoveryEvi
     protection_level: { tier: "backup_only", label: "Backup only", workloads: [], tier_distribution_svg: "<svg xmlns='http://www.w3.org/2000/svg'></svg>" },
     offsite_status: [],
     three_two_one_one_zero: [],
+    capacity: [],
     framework: false,
     section_controls: {},
     ...overrides,
@@ -112,6 +120,40 @@ describe("RecoveryEvidencePage", () => {
     expect(screen.getByText("Backup History")).toBeInTheDocument();
     expect(screen.getByText("No Recovery Lab restore tests in this period.")).toBeInTheDocument();
     expect(screen.getByText("Nothing to do")).toBeInTheDocument(); // green traffic light
+  });
+
+  it("shows client-side encryption per workload and the datastore capacity forecast", async () => {
+    setup();
+    vi.mocked(reportingApi.recoveryEvidence).mockResolvedValue(
+      report({
+        encryption_attestation: {
+          instances: [],
+          workloads: [
+            { backup_group_id: "g-1", workload_label: "web-01 (104)", crypt_mode: "encrypt", key_fingerprint_masked: "aabbccddeeff...112233445566", key_in_key_store: false },
+            { backup_group_id: "g-2", workload_label: "db-01 (105)", crypt_mode: "none", key_fingerprint_masked: null, key_in_key_store: null },
+          ],
+          encrypted_workloads: 1,
+          unencrypted_workloads: 1,
+          unknown_workloads: 0,
+          keys_missing: 1,
+        },
+        capacity: [
+          { datastore_id: "ds-1", datastore_name: "store1", pbs_instance_name: "PBS A", used_percent: 71.25, forecast_status: "growing", days_until_full: 41.6, full_at: "2027-01-17T00:00:00Z" },
+        ],
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<RecoveryEvidencePage />);
+
+    await waitFor(() => expect(screen.getByRole("option", { name: "Acme AG" })).toBeInTheDocument());
+    await user.selectOptions(screen.getByLabelText("Tenant"), "cust-1");
+
+    await waitFor(() => expect(screen.getByText("web-01 (104)")).toBeInTheDocument());
+    expect(screen.getByText("Encrypted")).toBeInTheDocument();
+    expect(screen.getByText("Not encrypted")).toBeInTheDocument();
+    expect(screen.getByText(/1 encrypted workload\(s\) use a key/)).toBeInTheDocument();
+    expect(screen.getByText("71.3 %")).toBeInTheDocument();
+    expect(screen.getByText("42 days (2027-01-17)")).toBeInTheDocument();
   });
 
   it("downloads the PDF with the current filters", async () => {

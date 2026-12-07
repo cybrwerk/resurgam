@@ -206,8 +206,8 @@ class TaskRunOut(BaseModel):
         "garbage collection. Null if PBS gave none."
     )
     status: str = Field(
-        description="`running` (no end time yet), `ok`, `error` (any other PBS end status, including warnings), or "
-        "`unknown` (ended without a status)."
+        description="`running` (no end time yet), `ok`, `warning` (PBS ended it with `WARNINGS: n`), `error` (any "
+        "other PBS end status), or `unknown` (ended without a status)."
     )
     started_at: datetime = Field(description="When the task started.")
     ended_at: datetime | None = Field(description="When the task ended; null while running.")

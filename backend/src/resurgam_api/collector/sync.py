@@ -149,7 +149,12 @@ def _task_status_from_remote(status: str | None, end_time: int | None) -> str:
         return TaskStatus.RUNNING.value
     if status is None:
         return TaskStatus.UNKNOWN.value
-    return TaskStatus.OK.value if status.upper() == "OK" else TaskStatus.ERROR.value
+    if status.upper() == "OK":
+        return TaskStatus.OK.value
+    # PBS's own wording for a task that finished with warnings, e.g. "WARNINGS: 2".
+    if status.upper().startswith("WARNINGS"):
+        return TaskStatus.WARNING.value
+    return TaskStatus.ERROR.value
 
 
 def _get_token(db: Session, settings: Settings, secret_ref_id: uuid.UUID) -> str:
@@ -252,7 +257,7 @@ def _capture_usage_measurement(
         .filter(
             TaskRun.pbs_instance_id == instance.id,
             TaskRun.task_type == TaskType.GARBAGE_COLLECTION.value,
-            TaskRun.status == TaskStatus.OK.value,
+            TaskRun.status.in_([TaskStatus.OK.value, TaskStatus.WARNING.value]),
             TaskRun.worker_id == datastore.name,
         )
         .scalar()

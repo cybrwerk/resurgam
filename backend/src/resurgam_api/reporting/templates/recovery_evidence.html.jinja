@@ -28,6 +28,7 @@
   body { font-family: "Liberation Sans", Arial, sans-serif; font-size: 10pt; color: #1a1a1a; }
   h1 { font-size: 16pt; margin-bottom: 0.2em; color: {{ primary_color }}; }
   h2 { font-size: 12pt; margin-top: 1.6em; margin-bottom: 0.4em; color: {{ primary_color }}; border-left: 5px solid {{ primary_color }}; background: #f4f7f7; padding: 0.25em 0.5em; }
+  h3 { font-size: 10.5pt; margin: 1em 0 0.3em; color: {{ primary_color }}; }
   .meta { color: #555; font-size: 9pt; margin-bottom: 1.5em; }
   .controls { color: #555; font-size: 8pt; margin-bottom: 0.5em; }
   .control-badge { display: inline-block; border: 1px solid #999; border-radius: 3px; padding: 0.05em 0.4em; margin-right: 0.3em; }
@@ -225,11 +226,24 @@
 <h2>Encryption &amp; Transport Attestation</h2>
 {{ controls("encryption_attestation") }}
 <p>All PBS/PVE connections use TLS, verified either against a trusted CA or a pinned certificate fingerprint.</p>
+<h3>Transport (TLS)</h3>
 {% if report.encryption_attestation.instances %}
 <table>
   <tr><th>PBS instance</th><th>Trust mode</th><th>Fingerprint</th></tr>
   {% for i in report.encryption_attestation.instances %}
   <tr><td>{{ i.display_name }}</td><td>{{ i.tls_trust_mode }}</td><td>{{ i.tls_fingerprint_masked or "--" }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% set enc = report.encryption_attestation %}
+{% if enc.workloads %}
+<h3>Client-side backup encryption</h3>
+<p>Newest backup per workload: {{ enc.encrypted_workloads }} encrypted, {{ enc.unencrypted_workloads }} not encrypted{% if enc.unknown_workloads %}, {{ enc.unknown_workloads }} unknown{% endif %}.{% if enc.keys_missing %} <strong>{{ enc.keys_missing }} encrypted workload(s) use a key RESURGAM's key store does not hold</strong> -- keep that key safe elsewhere, without it the backups cannot be restored.{% endif %}</p>
+<table>
+  {% set mode_labels = {"encrypt": "Encrypted", "sign-only": "Signed only", "none": "Not encrypted", "mixed": "Mixed"} %}
+  <tr><th>Workload</th><th>Encryption</th><th>Key fingerprint</th><th>Key in key store</th></tr>
+  {% for w in enc.workloads %}
+  <tr><td>{{ w.workload_label }}</td><td>{{ mode_labels.get(w.crypt_mode, "Unknown") }}</td><td>{{ w.key_fingerprint_masked or "--" }}</td><td>{{ "--" if w.key_in_key_store is none else ("Yes" if w.key_in_key_store else "No") }}</td></tr>
   {% endfor %}
 </table>
 {% endif %}
@@ -263,6 +277,21 @@
 </table>
 {% else %}
 <p class="muted">No protected workloads.</p>
+{% endif %}
+
+<h2>Capacity</h2>
+{{ controls("capacity") }}
+{% if report.capacity %}
+<p class="muted">Datastore level: a datastore may also hold other backups, so only fill level and forecast are shown. The forecast is the net growth of the last 30 days (new backups minus what pruning frees).</p>
+<table>
+  {% set forecast_labels = {"growing": "Growing", "not_growing": "Not growing", "insufficient_history": "Too little history", "not_applicable": "S3 (no fixed size)", "no_data": "Not measured"} %}
+  <tr><th>Datastore</th><th>PBS</th><th>Used</th><th>Forecast</th><th>Full in</th></tr>
+  {% for c in report.capacity %}
+  <tr><td>{{ c.datastore_name }}</td><td>{{ c.pbs_instance_name }}</td><td>{{ "%.1f %%" % c.used_percent if c.used_percent is not none else "--" }}</td><td>{{ forecast_labels.get(c.forecast_status, c.forecast_status) }}</td><td>{% if c.days_until_full is not none %}{{ "%.0f" % c.days_until_full }} days ({{ c.full_at.strftime("%Y-%m-%d") }}){% else %}--{% endif %}</td></tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="muted">No datastores hold this customer's backups.</p>
 {% endif %}
 
 <h2>Access Control</h2>
