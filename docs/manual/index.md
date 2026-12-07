@@ -56,6 +56,10 @@ Recovery Lab runs, ephemeral file indexing and Disk Mounts need `resurgam-lab-ag
 7. In "Probe appliance", choose "Build with the paired lab agent on <node> (no login)" and
    "Build template". The agent builds the template on its node and reports every step. Rebuild it
    after every RESURGAM update (the wizard warns when the template's prober version is outdated).
+   An empty "Template VMID" takes the lowest free VMID from 9000 up, next to the other templates.
+   When the cluster already has a template, "Remove the previous template" (on by default) deletes
+   the old one after a successful build -- only a template RESURGAM built itself, and only while no
+   lab run is starting or running; otherwise it stays and the wizard says why.
 8. "Summary" → "Enable as lab compute".
 
 Fallbacks, for nodes that cannot reach the appliance over HTTPS: "Guided (SSH)" (a one-time SSH
@@ -80,7 +84,9 @@ Prerequisites (platform admin, once per cluster):
    snippet storage.
 2. Disk Mounts → "Setup" → the cluster → "Build with lab agent" builds the share helper template
    (or build it over a one-time SSH login, or enter an existing template VMID under "Share helper
-   template (VMID)"). "Ready" means agent, snippet storage and template are in place.
+   template (VMID)"). "Ready" means agent, snippet storage and template are in place. Rebuilding
+   offers the same "Remove the previous template" option (skipped while a Disk Mount or malware
+   scan on the cluster is active).
 
 Starting a mount (`restore_operator` for the tenant, or platform admin):
 

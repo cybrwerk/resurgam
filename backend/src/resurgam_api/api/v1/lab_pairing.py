@@ -45,6 +45,7 @@ from resurgam_api.lab_setup.artifacts import (
     require_manifest,
 )
 from resurgam_api.lab_setup.template_build import IMAGE_SOURCE_NODE
+from resurgam_api.lab_setup.template_retire import retire_previous_template
 from resurgam_api.lab_setup.uplink import (
     PURPOSE_TEMPLATE_BUILD,
     allocate_uplink_ip,
@@ -502,6 +503,7 @@ def start_agent_setup_job(
     address = allocate_uplink_ip(db, cluster, purpose=PURPOSE_TEMPLATE_BUILD)
     spec = {
         "vmid": vmid,
+        "replace_previous": body.replace_previous,
         "storage": body.storage,
         "snippet_storage": cluster.lab_snippet_storage_id,
         "image_source": body.image_source,
@@ -625,10 +627,12 @@ def agent_setup_status(
     body: AgentSetupStatus,
     authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
     db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> None:
     """The outcome. On success the built template (`result.template_vmid`, which
     must be the job's VMID) becomes the cluster's lab template or share helper
-    template. Frees the job's uplink address. Audited."""
+    template; with `replace_previous` the template it replaces is removed (see
+    `lab_setup.template_retire`). Frees the job's uplink address. Audited."""
     cluster = _require_lab_agent(db, authorization)
     job = _agent_job_or_404(db, cluster, job_id)
     if job.status not in ACTIVE_STATES:
@@ -651,6 +655,7 @@ def agent_setup_status(
             detail.update(
                 previous_vmid=cluster.lab_appliance_template_vmid, prober_version=body.result.get("prober_version")
             )
+            previous = cluster.lab_appliance_template_vmid
             cluster.lab_appliance_template_vmid = template_vmid
             action = "pve_cluster_lab_template_built"
         else:
@@ -658,8 +663,24 @@ def agent_setup_status(
                 previous_vmid=cluster.disk_mount_helper_template_vmid,
                 template_version=body.result.get("template_version"),
             )
+            previous = cluster.disk_mount_helper_template_vmid
             cluster.disk_mount_helper_template_vmid = template_vmid
             action = "pve_cluster_share_helper_template_built"
+        if job.spec.get("replace_previous"):
+            trust, token = _cluster_trust_and_token(db, settings, cluster)
+            outcome = retire_previous_template(
+                db,
+                cluster,
+                trust,
+                token,
+                settings.connectivity_timeout_seconds,
+                kind=job.kind,
+                previous_vmid=previous,
+                new_vmid=template_vmid,
+            )
+            if outcome is not None:
+                detail["previous_template"] = outcome.as_dict()
+                job.result = {**(job.result or {}), "previous_template": outcome.as_dict()}
     else:
         detail["error_code"] = job.error_code
         action = (

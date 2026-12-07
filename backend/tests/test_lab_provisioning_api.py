@@ -533,8 +533,15 @@ def _pve_for_template(monkeypatch, *, nextid="9010", taken: set[int] | None = No
             return FakeResponse({"data": str(params["vmid"])})
         return FakeResponse({"data": nextid})
 
+    # Templates get the lowest free VMID from 9000 up (cluster/resources), so
+    # occupy 9000..nextid-1 to keep the expected VMID.
+    guests = [
+        {"vmid": vmid, "node": "pve1", "type": "qemu", "name": f"vm-{vmid}"} for vmid in range(9000, int(nextid))
+    ] + [{"vmid": vmid, "node": "pve1", "type": "qemu", "name": f"vm-{vmid}"} for vmid in taken]
+
     return FakeProxmox(
         routes={
+            ("GET", "/api2/json/cluster/resources"): FakeResponse({"data": guests}),
             ("GET", "/api2/json/nodes"): FakeResponse({"data": [{"node": "pve1", "status": "online"}]}),
             ("GET", "/api2/json/storage"): FakeResponse(
                 {

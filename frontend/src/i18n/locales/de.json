@@ -1876,7 +1876,7 @@
       "modeManual": "Manuell (Skript)",
       "storage": "Zielspeicher (Inhalt images)",
       "vmid": "VMID der Vorlage",
-      "vmidHint": "Leer = nächste freie VMID des Clusters.",
+      "vmidHint": "Leer = die kleinste freie VMID ab 9000, neben den anderen Templates.",
       "image": "Basis-Image",
       "imageDownload": "Von cloud.debian.org herunterladen",
       "imageNode": "Image auf der Node",
@@ -2893,5 +2893,16 @@
     "check": "Prüfen",
     "turnOn": "Einschalten",
     "turnOff": "Ausschalten"
+  },
+  "templateReplace": {
+    "label": "Vorheriges Template (VMID {{vmid}}) nach erfolgreichem Build entfernen",
+    "hint": "Nur ein Template, das RESURGAM selbst gebaut hat, und nur solange kein Lab-Lauf, Disk Mount oder Malware-Scan es verwendet. Sonst bleibt es bestehen und Sie erfahren den Grund.",
+    "removed": "Das vorherige Template (VMID {{vmid}}) wurde entfernt.",
+    "kept": {
+      "in_use": "Das vorherige Template (VMID {{vmid}}) wurde behalten: {{detail}}. Entfernen Sie es später in Proxmox VE, falls Sie es nicht mehr brauchen.",
+      "not_a_resurgam_template": "Das vorherige Template (VMID {{vmid}}) wurde behalten: Es wurde nicht von RESURGAM gebaut.",
+      "not_found": "Das vorherige Template (VMID {{vmid}}) existiert nicht mehr im Cluster.",
+      "failed": "Das vorherige Template (VMID {{vmid}}) konnte nicht entfernt werden: {{detail}}. Entfernen Sie es in Proxmox VE, falls Sie es nicht mehr brauchen."
+    }
   }
 }

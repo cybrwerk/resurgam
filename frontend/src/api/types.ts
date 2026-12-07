@@ -702,6 +702,8 @@ export interface LabTemplateBuildJobRequest {
   vmid?: number | null;
   image_source: LabTemplateImageSource;
   node_image?: string | null;
+  /** Remove the template this build replaces (only one RESURGAM built, not in use). */
+  replace_previous?: boolean;
 }
 
 export type LabSetupJobStepStatus = "running" | "ok" | "warning" | "failed" | "skipped";
@@ -755,6 +757,7 @@ export interface LabAgentSetupJobCreate {
   vmid?: number | null;
   image_source?: LabTemplateImageSource;
   node_image?: string | null;
+  replace_previous?: boolean;
 }
 
 export interface LabTemplateBuildScriptOut {

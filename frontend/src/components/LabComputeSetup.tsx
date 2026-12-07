@@ -16,6 +16,7 @@ import type {
 } from "../api/types";
 import { CopyButton } from "./CopyButton";
 import { InlineAlert } from "./InlineAlert";
+import { PreviousTemplateOutcome, ReplacePreviousTemplate } from "./TemplateReplace";
 import { LabNodePairing } from "./LabNodePairing";
 import { LabJobLog, SshLoginForm, emptySshForm, sshLoginPayload, type SshFormState } from "./LabSshSetup";
 import { Modal } from "./Modal";
@@ -237,6 +238,8 @@ export function LabComputeSetup({ cluster, onClose }: { cluster: PveClusterOut; 
   const [templateJobId, setTemplateJobId] = useState<string | null>(null);
   const [buildStorage, setBuildStorage] = useState("");
   const [buildVmid, setBuildVmid] = useState("");
+  const [replacePrevious, setReplacePrevious] = useState(true);
+  const [templateJob, setTemplateJob] = useState<LabSetupJobOut | null>(null);
   const [imageSource, setImageSource] = useState<LabTemplateImageSource>("download");
   const [nodeImage, setNodeImage] = useState("");
   const [buildScript, setBuildScript] = useState<LabTemplateBuildScriptOut | null>(null);
@@ -383,6 +386,7 @@ export function LabComputeSetup({ cluster, onClose }: { cluster: PveClusterOut; 
         vmid: buildVmid.trim() === "" ? null : Number(buildVmid),
         image_source: imageSource,
         node_image: imageSource === "node_image" ? nodeImage.trim() : null,
+        replace_previous: replacePrevious && cluster.lab_appliance_template_vmid !== null,
       });
     },
     onSuccess: (job) => setTemplateJobId(job.id),
@@ -397,6 +401,7 @@ export function LabComputeSetup({ cluster, onClose }: { cluster: PveClusterOut; 
         vmid: buildVmid.trim() === "" ? null : Number(buildVmid),
         image_source: imageSource,
         node_image: imageSource === "node_image" ? nodeImage.trim() : null,
+        replace_previous: replacePrevious && cluster.lab_appliance_template_vmid !== null,
       }),
     onSuccess: (job) => setTemplateJobId(job.id),
     onError: (err) => setError(errorText(err)),
@@ -427,6 +432,7 @@ export function LabComputeSetup({ cluster, onClose }: { cluster: PveClusterOut; 
 
   const onTemplateJobFinished = useCallback(
     (job: LabSetupJobOut) => {
+      setTemplateJob(job);
       if (job.status !== "succeeded") return;
       const vmid = job.result.template_vmid;
       if (typeof vmid === "number") setTemplateVmid(String(vmid));
@@ -873,6 +879,14 @@ export function LabComputeSetup({ cluster, onClose }: { cluster: PveClusterOut; 
                 </div>
               )}
 
+              {templateMode !== "manual" && (
+                <ReplacePreviousTemplate
+                  id="lab-setup-replace-previous"
+                  previousVmid={cluster.lab_appliance_template_vmid}
+                  checked={replacePrevious}
+                  onChange={setReplacePrevious}
+                />
+              )}
               {templateMode === "agent" ? (
                 <>
                   <p className="mutedText">{t("labSetup.build.agentRuns", { node: pairedNode })}</p>
@@ -895,6 +909,9 @@ export function LabComputeSetup({ cluster, onClose }: { cluster: PveClusterOut; 
                   </div>
                   {templateJobId && (
                     <LabJobLog clusterId={cluster.id} jobId={templateJobId} onFinished={onTemplateJobFinished} />
+                  )}
+                  {templateJob?.id === templateJobId && templateJob.status === "succeeded" && (
+                    <PreviousTemplateOutcome result={templateJob.result} />
                   )}
                 </>
               ) : templateMode === "guided" ? (
@@ -920,6 +937,9 @@ export function LabComputeSetup({ cluster, onClose }: { cluster: PveClusterOut; 
                   </div>
                   {templateJobId && (
                     <LabJobLog clusterId={cluster.id} jobId={templateJobId} onFinished={onTemplateJobFinished} />
+                  )}
+                  {templateJob?.id === templateJobId && templateJob.status === "succeeded" && (
+                    <PreviousTemplateOutcome result={templateJob.result} />
                   )}
                 </>
               ) : (

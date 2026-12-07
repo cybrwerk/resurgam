@@ -18,6 +18,7 @@ import { CopyButton } from "../components/CopyButton";
 import { DataTable, type DataTableColumn } from "../components/DataTable";
 import { EmptyState } from "../components/EmptyState";
 import { InlineAlert } from "../components/InlineAlert";
+import { PreviousTemplateOutcome, ReplacePreviousTemplate } from "../components/TemplateReplace";
 import { LabJobLog, SshLoginForm, emptySshForm, sshLoginPayload, type SshFormState } from "../components/LabSshSetup";
 import { PageHeader } from "../components/PageHeader";
 import { Panel } from "../components/Panel";
@@ -791,7 +792,10 @@ function ClusterSetup({ placement }: { placement: DiskMountPlacementOut }) {
   const [storage, setStorage] = useState("");
   const [ssh, setSsh] = useState<SshFormState>(emptySshForm());
   const [jobId, setJobId] = useState<string | null>(null);
+  const [finishedJob, setFinishedJob] = useState<LabSetupJobOut | null>(null);
+  const [replacePrevious, setReplacePrevious] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const replace = replacePrevious && placement.helper_template_vmid !== null;
   const nodesQuery = useQuery({
     queryKey: ["disk-mount-nodes", placement.pve_cluster_id],
     queryFn: () => diskMountsApi.nodes(placement.pve_cluster_id),
@@ -822,6 +826,7 @@ function ClusterSetup({ placement }: { placement: DiskMountPlacementOut }) {
         ssh: login,
         storage: storage.trim(),
         image_source: "download",
+        replace_previous: replace,
       });
     },
     onSuccess: (job) => {
@@ -837,12 +842,14 @@ function ClusterSetup({ placement }: { placement: DiskMountPlacementOut }) {
         kind: "share_helper_template_build",
         storage: storage.trim(),
         image_source: "download",
+        replace_previous: replace,
       }),
     onSuccess: (job) => setJobId(job.id),
     onError: (err) => setError(errorText(err, t("common.loadError"))),
   });
   const onFinished = useCallback(
     (job: LabSetupJobOut) => {
+      setFinishedJob(job);
       const built = job.result.template_vmid;
       if (job.status === "succeeded" && typeof built === "number") setVmid(String(built));
       invalidate();
@@ -915,6 +922,12 @@ function ClusterSetup({ placement }: { placement: DiskMountPlacementOut }) {
           )}
         </div>
       </div>
+      <ReplacePreviousTemplate
+        id={`dm-replace-previous-${placement.pve_cluster_id}`}
+        previousVmid={placement.helper_template_vmid}
+        checked={replacePrevious}
+        onChange={setReplacePrevious}
+      />
       {placement.lab_agent_node && (
         <div className="formActions">
           <span className="mutedText">{t("diskMounts.buildWithAgentHint", { node: placement.lab_agent_node })}</span>
@@ -947,6 +960,9 @@ function ClusterSetup({ placement }: { placement: DiskMountPlacementOut }) {
         </button>
       </div>
       {jobId && <LabJobLog clusterId={placement.pve_cluster_id} jobId={jobId} onFinished={onFinished} />}
+      {finishedJob?.id === jobId && finishedJob.status === "succeeded" && (
+        <PreviousTemplateOutcome result={finishedJob.result} />
+      )}
       {error && <InlineAlert tone="danger">{error}</InlineAlert>}
     </Panel>
   );

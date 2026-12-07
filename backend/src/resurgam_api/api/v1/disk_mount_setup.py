@@ -37,6 +37,7 @@ from resurgam_api.errors import ResurgamApiError
 from resurgam_api.lab_setup.jobs import JobLog, LabSetupJob, StepFailed, registry
 from resurgam_api.lab_setup.ssh import SshError
 from resurgam_api.lab_setup.template_build import IMAGE_SOURCE_NODE
+from resurgam_api.lab_setup.template_retire import SHARE_HELPER_TEMPLATE, retire_previous_template
 from resurgam_api.lab_setup.uplink import (
     PURPOSE_TEMPLATE_BUILD,
     allocate_uplink_ip,
@@ -122,11 +123,26 @@ def start_share_helper_template_build_job(
     )
     credentials = _credentials(ssh)
 
+    retired: dict = {}
+
     def commit_template(template_vmid: int) -> None:
         def write(session: Session) -> None:
             target = session.get(PveCluster, cluster_pk)
             previous = target.disk_mount_helper_template_vmid
             target.disk_mount_helper_template_vmid = template_vmid
+            if body.replace_previous:
+                outcome = retire_previous_template(
+                    session,
+                    target,
+                    trust,
+                    token,
+                    settings.connectivity_timeout_seconds,
+                    kind=SHARE_HELPER_TEMPLATE,
+                    previous_vmid=previous,
+                    new_vmid=template_vmid,
+                )
+                if outcome is not None:
+                    retired.update(outcome.as_dict())
             _audit(
                 session,
                 actor_user_id=actor,
@@ -137,6 +153,7 @@ def start_share_helper_template_build_job(
                     "node": ssh.node,
                     "vmid": template_vmid,
                     "previous_vmid": previous,
+                    "previous_template": retired or None,
                     "storage": body.storage,
                     "template_version": TEMPLATE_SCHEMA_VERSION,
                 },
@@ -149,6 +166,8 @@ def start_share_helper_template_build_job(
         session, shell = _connect(log, ssh, credentials)
         try:
             run_share_helper_template_build(shell, log, spec, commit_template=commit_template)
+            if retired:
+                log.set_result(previous_template=retired)
         except SshError as exc:
             raise StepFailed(exc.code, exc.message) from exc
         finally:

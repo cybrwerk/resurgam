@@ -19,6 +19,15 @@ the signed update bundle, where the appliance's Updates page shows it before you
 - **Recovery Evidence: capacity.** A new section per datastore holding the tenant's backups: fill
   level and "full in N days" from the same forecast as Capacity & Trends (percentages only, since a
   datastore may also hold other tenants' backups).
+- **Lab compute: rebuilding a template no longer leaves the old one behind.** The probe appliance
+  and share helper template builds offer "Remove the previous template" (on by default when one
+  exists): after a successful build RESURGAM deletes the template it replaced -- only one it built
+  itself (template flag and RESURGAM's template name) and only while no lab run, Disk Mount or
+  malware scan on the cluster still uses it; the build log says what happened, the audit log records
+  it. API: `replace_previous` on the template build requests, `previous_template` in the job result.
+- **Lab compute: templates get VMIDs from 9000 up.** An empty "Template VMID" used PVE's next free
+  VMID, which put a new template between the production VMs (e.g. 107). It is now the lowest free
+  VMID from 9000 up (`GET /pve-clusters/{id}/lab-setup/next-vmid` too).
 - **API docs: the real 422 body.** /docs showed FastAPI's `{"detail": [...]}` for validation errors;
   it now documents what RESURGAM actually returns (`ErrorResponse`: `code`, `message`,
   `correlation_id`, `details.errors`), with an example. All error fields are described.

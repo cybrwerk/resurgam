@@ -27,7 +27,7 @@ from resurgam_api.api.v1.pve_clusters import _cluster_trust_and_token, _get_clus
 from resurgam_api.api.v1.pve_lab_setup import DOWNLOADS_PATH
 from resurgam_api.auth.dependency import require_role
 from resurgam_api.config import Settings, get_settings
-from resurgam_api.connectivity.pve_api import check_vmid_free, list_nodes, next_free_vmid
+from resurgam_api.connectivity.pve_api import check_vmid_free, list_nodes
 from resurgam_api.connectivity.pve_lab_api import PveApiError, get_node_addresses, list_storage_config
 from resurgam_api.db import get_db, get_session_factory
 from resurgam_api.errors import ResurgamApiError
@@ -48,6 +48,7 @@ from resurgam_api.lab_setup.template_build import (
     render_manual_script,
     run_template_build,
 )
+from resurgam_api.lab_setup.template_retire import LAB_TEMPLATE, next_free_template_vmid, retire_previous_template
 from resurgam_api.lab_setup.uplink import (
     PURPOSE_TEMPLATE_BUILD,
     allocate_uplink_ip,
@@ -458,7 +459,9 @@ def _check_target(cluster, settings: Settings, trust, token, *, node: str, stora
             status_code=400,
         )
     if vmid is None:
-        result = next_free_vmid(cluster.host, cluster.port, trust, token, timeout=timeout)
+        # Templates go next to the other templates (9000+), not between the
+        # production VMs where PVE's nextid would put them (0.3.4 live test).
+        result = next_free_template_vmid(cluster.host, cluster.port, trust, token, timeout)
         if not result.reachable or result.vmid is None:
             raise upstream_error("pve", result.error)
         return result.vmid
@@ -541,11 +544,26 @@ def start_lab_template_build_job(
     )
     credentials = _credentials(ssh)
 
+    retired: dict = {}
+
     def commit_template(template_vmid: int, prober_version: str) -> None:
         def write(session: Session) -> None:
             target = session.get(PveCluster, cluster_pk)
             previous = target.lab_appliance_template_vmid
             target.lab_appliance_template_vmid = template_vmid
+            if body.replace_previous:
+                outcome = retire_previous_template(
+                    session,
+                    target,
+                    trust,
+                    token,
+                    settings.connectivity_timeout_seconds,
+                    kind=LAB_TEMPLATE,
+                    previous_vmid=previous,
+                    new_vmid=template_vmid,
+                )
+                if outcome is not None:
+                    retired.update(outcome.as_dict())
             _audit(
                 session,
                 actor_user_id=actor,
@@ -556,6 +574,7 @@ def start_lab_template_build_job(
                     "node": ssh.node,
                     "vmid": template_vmid,
                     "previous_vmid": previous,
+                    "previous_template": retired or None,
                     "storage": body.storage,
                     "prober_version": prober_version,
                 },
@@ -568,6 +587,8 @@ def start_lab_template_build_job(
         session, shell = _connect(log, ssh, credentials)
         try:
             run_template_build(shell, log, spec, commit_template=commit_template)
+            if retired:
+                log.set_result(previous_template=retired)
         except SshError as exc:
             raise StepFailed(exc.code, exc.message) from exc
         finally:
@@ -714,11 +735,12 @@ def get_lab_next_vmid(
     settings: Settings = Depends(get_settings),
     _user=Depends(_require_platform_admin),
 ) -> NextVmidOut:
-    """PVE's next free VMID (`GET /cluster/nextid`) -- the default VMID for
-    a new probe appliance template."""
+    """The default VMID for a new template (probe appliance or share helper):
+    the lowest free VMID from 9000 up, next to the other templates -- not
+    PVE's `nextid`, which lands between the production VMs."""
     cluster = _get_cluster_or_404(db, cluster_id)
     trust, token = _cluster_trust_and_token(db, settings, cluster)
-    result = next_free_vmid(cluster.host, cluster.port, trust, token, timeout=settings.connectivity_timeout_seconds)
+    result = next_free_template_vmid(cluster.host, cluster.port, trust, token, settings.connectivity_timeout_seconds)
     if not result.reachable or result.vmid is None:
         raise upstream_error("pve", result.error)
     return NextVmidOut(vmid=result.vmid)
