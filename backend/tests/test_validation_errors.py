@@ -28,3 +28,27 @@ def test_validation_error_never_echoes_submitted_values(client, platform_admin_h
     assert response.status_code == 422
     assert "super-secret-value" not in response.text
     assert "not-a-port" not in response.text
+
+
+def test_openapi_documents_the_real_422_body(client):
+    """/docs used to show FastAPI's `{"detail": [...]}` for every 422, while
+    the API answers with ErrorResponse (0.3.3 function test)."""
+    spec = client.get("/api/openapi.json").json()
+    schemas = spec["components"]["schemas"]
+    assert "HTTPValidationError" not in schemas
+    assert "ValidationError" not in schemas
+    assert set(schemas["ErrorResponse"]["properties"]) == {"code", "message", "correlation_id", "details"}
+    documented = [
+        op["responses"]["422"]
+        for item in spec["paths"].values()
+        for op in item.values()
+        if isinstance(op, dict) and "422" in op.get("responses", {})
+    ]
+    assert documented
+    for response in documented:
+        content = response["content"]["application/json"]
+        assert content["schema"] == {"$ref": "#/components/schemas/ErrorResponse"}
+        assert content["example"]["code"] == "validation_error"
+
+    real = client.post("/api/v1/auth/local-login", json={"email": "x@example.com"}).json()
+    assert set(real) == set(schemas["ErrorResponse"]["properties"])

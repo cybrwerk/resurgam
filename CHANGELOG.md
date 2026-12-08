@@ -4,6 +4,38 @@ Release notes for RESURGAM appliance releases. One `## <version>` section per re
 first -- `appliance/release/build-bundle.sh` copies the section for the version in `VERSION` into
 the signed update bundle, where the appliance's Updates page shows it before you apply it.
 
+## Unreleased
+
+- **PBS tasks with warnings are no longer errors.** A task PBS ends with `WARNINGS: n` (e.g. a verify
+  that finished with a few warnings) now has its own status `warning`: yellow in Tasks and Jobs,
+  not listed as a failed job in the Recovery Evidence report, and a garbage collection with warnings
+  still counts as the last GC run. Zabbix gets a separate "ended with warnings" trigger at Warning
+  priority (template revision 0.3-8; re-import it). Tasks the Collector still sees on the PBS are
+  re-classified at the next sync.
+- **3-2-1: pruned backups no longer count as "not copied".** The offsite check counted every
+  backup RESURGAM had ever seen, including ones PBS had pruned long ago: a workload with 24
+  backups on PBS showed 695 uncopied ones, and the lag could be measured from a backup that no
+  longer exists. Only backups PBS still lists count now. Found in a live PBS-to-PBS sync test.
+- **Recovery Evidence: client-side encryption per workload.** The encryption section used to cover
+  only TLS to the PBS. It now also lists, per workload, whether its newest backup is encrypted,
+  signed only or not encrypted, the key fingerprint, and whether RESURGAM's key store holds that
+  key -- with a warning for encrypted workloads whose key is not stored.
+- **Recovery Evidence: capacity.** A new section per datastore holding the tenant's backups: fill
+  level and "full in N days" from the same forecast as Capacity & Trends (percentages only, since a
+  datastore may also hold other tenants' backups).
+- **Lab compute: rebuilding a template no longer leaves the old one behind.** The probe appliance
+  and share helper template builds offer "Remove the previous template" (on by default when one
+  exists): after a successful build RESURGAM deletes the template it replaced -- only one it built
+  itself (template flag and RESURGAM's template name) and only while no lab run, Disk Mount or
+  malware scan on the cluster still uses it; the build log says what happened, the audit log records
+  it. API: `replace_previous` on the template build requests, `previous_template` in the job result.
+- **Lab compute: templates get VMIDs from 9000 up.** An empty "Template VMID" used PVE's next free
+  VMID, which put a new template between the production VMs (e.g. 107). It is now the lowest free
+  VMID from 9000 up (`GET /pve-clusters/{id}/lab-setup/next-vmid` too).
+- **API docs: the real 422 body.** /docs showed FastAPI's `{"detail": [...]}` for validation errors;
+  it now documents what RESURGAM actually returns (`ErrorResponse`: `code`, `message`,
+  `correlation_id`, `details.errors`), with an example. All error fields are described.
+
 ## 0.3.4
 
 PVE 9.3 API token policy support, plus fixes from the full function test of 0.3.3 against PVE 9.3.1 and

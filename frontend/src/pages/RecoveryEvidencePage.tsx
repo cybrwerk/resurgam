@@ -555,6 +555,42 @@ export function RecoveryEvidencePage() {
                     rowKey={(r) => r.pbs_instance_id}
                   />
                 )}
+                {report.encryption_attestation.workloads.length > 0 && (
+                  <>
+                    <p className="panelIntro">
+                      {t("recoveryEvidence.clientEncryptionSummary", {
+                        encrypted: report.encryption_attestation.encrypted_workloads,
+                        unencrypted: report.encryption_attestation.unencrypted_workloads,
+                        unknown: report.encryption_attestation.unknown_workloads,
+                      })}
+                    </p>
+                    {report.encryption_attestation.keys_missing > 0 && (
+                      <InlineAlert tone="danger">
+                        {t("recoveryEvidence.clientEncryptionKeysMissing", {
+                          count: report.encryption_attestation.keys_missing,
+                        })}
+                      </InlineAlert>
+                    )}
+                    <DataTable
+                      columns={[
+                        { key: "workload", header: t("recoveryEvidence.workload"), render: (r) => r.workload_label },
+                        {
+                          key: "mode",
+                          header: t("encryption.column"),
+                          render: (r) => t(`recoveryEvidence.cryptMode.${r.crypt_mode ?? "unknown"}`, { defaultValue: r.crypt_mode ?? "" }),
+                        },
+                        { key: "fingerprint", header: t("recoveryEvidence.keyFingerprint"), render: (r) => r.key_fingerprint_masked ?? "—" },
+                        {
+                          key: "store",
+                          header: t("recoveryEvidence.keyInKeyStore"),
+                          render: (r) => (r.key_in_key_store === null ? "—" : r.key_in_key_store ? t("common.yes") : t("common.no")),
+                        },
+                      ]}
+                      rows={report.encryption_attestation.workloads}
+                      rowKey={(r) => r.backup_group_id}
+                    />
+                  </>
+                )}
               </Panel>
 
               <Panel
@@ -582,6 +618,42 @@ export function RecoveryEvidencePage() {
                   <p className="mutedText">{t("recoveryEvidence.noOffsiteStatus")}</p>
                 ) : (
                   <DataTable columns={offsiteColumns} rows={report.offsite_status} rowKey={(r) => r.backup_group_id} />
+                )}
+              </Panel>
+
+              <Panel
+                title={t("recoveryEvidence.capacity")}
+                actions={<SectionControls report={report} sectionKey="capacity" />}
+                padded={report.capacity.length === 0}
+              >
+                {report.capacity.length === 0 ? (
+                  <p className="mutedText">{t("recoveryEvidence.noCapacity")}</p>
+                ) : (
+                  <>
+                    <p className="panelIntro">{t("recoveryEvidence.capacityIntro")}</p>
+                    <DataTable
+                      columns={[
+                        { key: "datastore", header: t("recoveryEvidence.datastore"), render: (r) => r.datastore_name },
+                        { key: "pbs", header: "PBS", render: (r) => r.pbs_instance_name },
+                        {
+                          key: "used",
+                          header: t("recoveryEvidence.used"),
+                          render: (r) => (r.used_percent === null ? "—" : `${r.used_percent.toFixed(1)} %`),
+                        },
+                        { key: "forecast", header: t("recoveryEvidence.forecast"), render: (r) => t(`recoveryEvidence.forecastStatus.${r.forecast_status}`) },
+                        {
+                          key: "full",
+                          header: t("recoveryEvidence.fullIn"),
+                          render: (r) =>
+                            r.days_until_full === null || r.full_at === null
+                              ? "—"
+                              : t("recoveryEvidence.fullInDays", { days: Math.round(r.days_until_full), date: r.full_at.slice(0, 10) }),
+                        },
+                      ]}
+                      rows={report.capacity}
+                      rowKey={(r) => r.datastore_id}
+                    />
+                  </>
                 )}
               </Panel>
 

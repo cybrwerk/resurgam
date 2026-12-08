@@ -24,10 +24,12 @@ from resurgam_api.compliance import latest_attestation, leg_applicability
 from resurgam_api.inventory.backup_gaps import compute_offsite_gaps
 from resurgam_api.inventory.offsite import OffsiteStatus
 from resurgam_api.inventory.protection import evaluate_protection_status
+from resurgam_api.inventory.usage import NOT_APPLICABLE_FORECAST, compute_capacity_forecast, load_daily_peaks
 from resurgam_api.inventory.workload_label import workload_label as _workload_label
 from resurgam_api.models.application_group import ApplicationGroup, ApplicationGroupMember
 from resurgam_api.models.audit import AuditEvent
 from resurgam_api.models.datastore import Datastore, DatastoreCustomerAssignment
+from resurgam_api.models.encryption_key import EncryptionKey
 from resurgam_api.models.file_index_job import FileIndexJob
 from resurgam_api.models.filerestore_job import FileRestoreJob
 from resurgam_api.models.identity import Role, User, UserRoleAssignment
@@ -36,12 +38,14 @@ from resurgam_api.models.pbs import PbsInstance
 from resurgam_api.models.restore import RestorePlan, RestorePlanApprovalStatus, RestorePlanExecutionStatus
 from resurgam_api.models.restore_test import RestoreTestPlan, RestoreTestPlanMember, RestoreTestPlanMemberStatus
 from resurgam_api.models.tenancy import Customer
+from resurgam_api.models.usage import UsageMeasurement
 from resurgam_api.reporting.charts import render_kpi_bars_svg, render_protection_level_distribution_svg
 from resurgam_api.reporting.timeline_svg import render_period_timeline_svg
 from resurgam_api.schemas.reporting import (
     AccessControlEntryOut,
     AuditTrailEntryOut,
     BackupHistoryEntryOut,
+    DatastoreCapacityOut,
     EncryptionAttestationOut,
     FailedJobEntryOut,
     ManagementSummaryOut,
@@ -56,6 +60,7 @@ from resurgam_api.schemas.reporting import (
     ThreeTwoOneOneZeroOut,
     VerificationResultsOut,
     VerificationSummaryOut,
+    WorkloadEncryptionOut,
 )
 
 _TIER_ORDER = ["backup_only", "backup_verified", "backup_verified_restore_tested", "backup_verified_lab_tested"]
@@ -317,11 +322,39 @@ def _mask_fingerprint(fingerprint: str | None) -> str | None:
 
 
 def compute_encryption_attestation(db: Session, groups: list[BackupGroup]) -> EncryptionAttestationOut:
+    """TLS to each PBS instance, plus the client-side encryption of every
+    workload's newest backup (crypt_mode/key fingerprint as PBS reports them,
+    ADR 0031) and whether RESURGAM's key store can open it."""
     datastore_ids = {g.datastore_id for g in groups}
     if not datastore_ids:
         return EncryptionAttestationOut(instances=[])
     instance_ids = {row[0] for row in db.query(Datastore.pbs_instance_id).filter(Datastore.id.in_(datastore_ids)).all()}
     instances = db.query(PbsInstance).filter(PbsInstance.id.in_(instance_ids)).all()
+
+    newest = (
+        db.query(BackupSnapshot)
+        .filter(BackupSnapshot.backup_group_id.in_([g.id for g in groups]))
+        .distinct(BackupSnapshot.backup_group_id)
+        .order_by(BackupSnapshot.backup_group_id, BackupSnapshot.snapshot_time.desc())
+        .all()
+    )
+    newest_by_group = {s.backup_group_id: s for s in newest}
+    stored_keys = {row[0] for row in db.query(EncryptionKey.fingerprint).all()}
+    workloads: list[WorkloadEncryptionOut] = []
+    for group in groups:
+        snapshot = newest_by_group.get(group.id)
+        mode = snapshot.crypt_mode if snapshot is not None else None
+        fingerprint = snapshot.key_fingerprint if snapshot is not None and mode == "encrypt" else None
+        workloads.append(
+            WorkloadEncryptionOut(
+                backup_group_id=group.id,
+                workload_label=_workload_label(group),
+                crypt_mode=mode,
+                key_fingerprint_masked=_mask_fingerprint(fingerprint),
+                key_in_key_store=(fingerprint in stored_keys) if fingerprint else None,
+            )
+        )
+    workloads.sort(key=lambda w: w.workload_label)
     return EncryptionAttestationOut(
         instances=[
             PbsInstanceAttestationOut(
@@ -331,8 +364,54 @@ def compute_encryption_attestation(db: Session, groups: list[BackupGroup]) -> En
                 tls_fingerprint_masked=_mask_fingerprint(i.tls_fingerprint_sha256),
             )
             for i in instances
-        ]
+        ],
+        workloads=workloads,
+        encrypted_workloads=sum(w.crypt_mode == "encrypt" for w in workloads),
+        unencrypted_workloads=sum(w.crypt_mode in ("none", "sign-only") for w in workloads),
+        unknown_workloads=sum(w.crypt_mode not in ("encrypt", "none", "sign-only") for w in workloads),
+        keys_missing=sum(w.key_in_key_store is False for w in workloads),
     )
+
+
+def compute_capacity(db: Session, groups: list[BackupGroup]) -> list[DatastoreCapacityOut]:
+    """The same forecast as Capacity & Trends and the full-soon alarms, per
+    datastore holding the customer's workloads."""
+    datastore_ids = {g.datastore_id for g in groups}
+    if not datastore_ids:
+        return []
+    now = datetime.now(UTC)
+    entries: list[DatastoreCapacityOut] = []
+    for datastore in db.query(Datastore).filter(Datastore.id.in_(datastore_ids)).all():
+        instance = db.get(PbsInstance, datastore.pbs_instance_id)
+        latest = (
+            db.query(UsageMeasurement)
+            .filter_by(datastore_id=datastore.id)
+            .order_by(UsageMeasurement.captured_at.desc())
+            .first()
+        )
+        if latest is None:
+            status, days, full_at, used_percent = "no_data", None, None, None
+        else:
+            forecast = (
+                NOT_APPLICABLE_FORECAST
+                if datastore.is_s3
+                else compute_capacity_forecast(load_daily_peaks(db, datastore.id, now), latest.available_bytes, now)
+            )
+            status, days, full_at = forecast.status.value, forecast.days_until_full, forecast.full_at
+            used_percent = round(latest.used_bytes / latest.total_bytes * 100, 1) if latest.total_bytes else None
+        entries.append(
+            DatastoreCapacityOut(
+                datastore_id=datastore.id,
+                datastore_name=datastore.name,
+                pbs_instance_name=instance.display_name if instance is not None else "",
+                used_percent=used_percent,
+                forecast_status=status,
+                days_until_full=days,
+                full_at=full_at,
+            )
+        )
+    entries.sort(key=lambda e: (e.datastore_name, e.pbs_instance_name))
+    return entries
 
 
 def compute_restore_test_evidence(
@@ -895,4 +974,5 @@ def compute_recovery_evidence_report(
         three_two_one_one_zero=compute_three_two_one_one_zero(
             db, customer.id, current_groups, offsite_status, failed_jobs
         ),
+        capacity=compute_capacity(db, current_groups),
     )

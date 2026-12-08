@@ -56,6 +56,10 @@ Recovery Lab runs, ephemeral file indexing and Disk Mounts need `resurgam-lab-ag
 7. In "Probe appliance", choose "Build with the paired lab agent on <node> (no login)" and
    "Build template". The agent builds the template on its node and reports every step. Rebuild it
    after every RESURGAM update (the wizard warns when the template's prober version is outdated).
+   An empty "Template VMID" takes the lowest free VMID from 9000 up, next to the other templates.
+   When the cluster already has a template, "Remove the previous template" (on by default) deletes
+   the old one after a successful build -- only a template RESURGAM built itself, and only while no
+   lab run is starting or running; otherwise it stays and the wizard says why.
 8. "Summary" → "Enable as lab compute".
 
 Fallbacks, for nodes that cannot reach the appliance over HTTPS: "Guided (SSH)" (a one-time SSH
@@ -80,7 +84,9 @@ Prerequisites (platform admin, once per cluster):
    snippet storage.
 2. Disk Mounts → "Setup" → the cluster → "Build with lab agent" builds the share helper template
    (or build it over a one-time SSH login, or enter an existing template VMID under "Share helper
-   template (VMID)"). "Ready" means agent, snippet storage and template are in place.
+   template (VMID)"). "Ready" means agent, snippet storage and template are in place. Rebuilding
+   offers the same "Remove the previous template" option (skipped while a Disk Mount or malware
+   scan on the cluster is active).
 
 Starting a mount (`restore_operator` for the tenant, or platform admin):
 
@@ -331,7 +337,7 @@ appliance's address already filled in, and lists every value to enter in Zabbix.
 |---|---|---|
 | API | readiness, every minute | "API is not ready" (high), "API unreachable" -- no answer for 10 min (high) |
 | Each datastore (discovered) | used %, used, available, total size, time since last measurement, net growth per day, full in (days; -1 = no full date), data added by backups in the last 24 h, the workload that added the most in that time (bytes and name; see *Change rate per workload*) | "filling up" > `{$RESURGAM.DATASTORE.PUSED.WARN}` (warning), "almost full" > `{$RESURGAM.DATASTORE.PUSED.CRIT}` (high), "will be full within weeks" <= `{$RESURGAM.DATASTORE.FULL.DAYS.WARN}` days (warning), "will be full soon" <= `{$RESURGAM.DATASTORE.FULL.DAYS.CRIT}` days (high), "not measured for a while" > `{$RESURGAM.DATA.AGE.MAX}` (average) |
-| Each PBS × task type (discovered: backup, verify, prune, garbage_collection, sync) | status of the newest task, time since it started | "Last … task failed" (average), "No … task for too long" > `{$RESURGAM.JOB.AGE.MAX}` (warning) |
+| Each PBS × task type (discovered: backup, verify, prune, garbage_collection, sync) | status of the newest task, time since it started | "Last … task failed" (average), "Last … task ended with warnings" (warning), "No … task for too long" > `{$RESURGAM.JOB.AGE.MAX}` (warning) |
 | 3-2-1 gaps | guests in no backup job, offsite copy gaps, critical offsite gaps, largest offsite lag (hours; -1 = no copy expected) | "PVE guests without a backup job" > `{$RESURGAM.GAPS.UNPROTECTED.MAX}` (warning), "Workloads without a current offsite copy" > 0 (warning), "Offsite copies missing or far behind" > 0 (high). Same counting as *3-2-1 gaps*; accepted gaps are not counted |
 | Change anomalies | workloads with unusual backup changes, of them critical (both signals) | "Workloads with unusual backup changes" > 0 (warning), "Possible ransomware: backups changed and no longer compress" > 0 (high). Accepted backups are not counted |
 | Malware scan | workloads whose newest scanned backup has open YARA hits, failed scans (24 h), queued scans | "Malware found in backups" > 0 (high), "Malware scans failed" > 0 (warning). Accepted hits are not counted |

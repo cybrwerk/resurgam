@@ -6,7 +6,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from resurgam_api.api.v1.router import router as api_v1_router
 from resurgam_api.config import get_settings
-from resurgam_api.errors import register_exception_handlers
+from resurgam_api.errors import document_validation_errors, register_exception_handlers
 from resurgam_api.middleware import correlation_id_middleware
 from resurgam_api.version import running_version
 from resurgam_api.yara import forge_updater
@@ -56,6 +56,7 @@ def create_app() -> FastAPI:
     register_exception_handlers(app)
 
     app.include_router(api_v1_router)
+    document_validation_errors(app)
 
     return app
 

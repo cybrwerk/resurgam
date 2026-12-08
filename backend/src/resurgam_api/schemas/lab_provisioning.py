@@ -159,7 +159,7 @@ class LabTemplateBuildJobRequest(BaseModel):
         default=None,
         ge=100,
         le=999999999,
-        description="VMID for the template; omitted = PVE's next free VMID (`GET /cluster/nextid`).",
+        description="VMID for the template; omitted = the lowest free VMID from 9000 up, next to the other templates.",
     )
     image_source: Literal["download", "node_image"] = Field(
         default="download",
@@ -171,6 +171,13 @@ class LabTemplateBuildJobRequest(BaseModel):
         max_length=255,
         description="With image_source `node_image`: absolute path of a Debian 13 cloud image (qcow2/raw) on the "
         "node, or a PVE volume with content `import` (e.g. `local:import/debian-13-genericcloud-amd64.qcow2`).",
+    )
+    replace_previous: bool = Field(
+        default=False,
+        description="After a successful build, remove the template it replaces (the cluster's current lab template "
+        "or share helper template) -- only if it is a template RESURGAM built (template flag and RESURGAM's "
+        "template name) and no lab run, Disk Mount or malware scan on the cluster is still using it. The outcome "
+        "is in the job result (`previous_template`) and the audit log.",
     )
 
     @model_validator(mode="after")
@@ -245,7 +252,7 @@ class LabSetupJobOut(BaseModel):
 
 
 class NextVmidOut(BaseModel):
-    vmid: int = Field(description="PVE's next free VMID (`GET /cluster/nextid`).")
+    vmid: int = Field(description="Suggested VMID for a new template: the lowest free VMID from 9000 up.")
 
 
 class LabTemplateBuildScriptOut(BaseModel):

@@ -923,6 +923,31 @@ def test_sync_instance_tasks_creates_and_updates(db_session, monkeypatch):
     assert task.ended_at is not None
 
 
+def test_sync_instance_tasks_maps_pbs_warnings_to_warning_not_error(db_session, monkeypatch):
+    """PBS ends a task that finished with warnings as "WARNINGS: n"; that
+    used to count as an error (0.3.3 function test)."""
+    instance = _make_pbs_instance(db_session)
+    tasks = [
+        RemoteTask(
+            upid=f"UPID:pbs:000{i}:verify:store:root@pam:",
+            task_type="verify",
+            worker_id="store",
+            status=status,
+            start_time=1_700_000_000 + i,
+            end_time=1_700_000_300 + i,
+        )
+        for i, status in enumerate(["WARNINGS: 2", "warnings: 1", "TASK ERROR: verification failed", "OK"])
+    ]
+    monkeypatch.setattr(
+        collector_sync_module, "list_tasks", lambda *a, **kw: TaskListResult(reachable=True, tasks=tasks)
+    )
+
+    sync_instance_tasks(db_session, _FakeSettings(), instance)
+
+    statuses = [t.status for t in db_session.query(TaskRun).order_by(TaskRun.started_at)]
+    assert statuses == ["warning", "warning", "error", "ok"]
+
+
 def test_sync_instance_tasks_maps_reader_worker_type_to_sync(db_session, monkeypatch):
     """A Sync Job's actual pull-from-remote task uses PBS's own "reader"
     worker type, not "sync"/"syncjob" -- confirmed live 2026-09-28

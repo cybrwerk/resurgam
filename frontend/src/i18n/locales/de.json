@@ -1066,6 +1066,7 @@
     "started": "Gestartet",
     "ended": "Beendet",
     "taskStatusOk": "OK",
+    "taskStatusWarning": "Warnungen",
     "taskStatusError": "Fehler",
     "taskStatusRunning": "Läuft",
     "taskStatusUnknown": "Unbekannt",
@@ -1289,7 +1290,32 @@
     "generatingPdfHint": "Der Bericht wird erstellt. Bei einem langen Zeitraum kann das bis zu einer Minute dauern; der Download startet automatisch.",
     "pdfFailed": "Das PDF konnte nicht erstellt werden. Bitte erneut versuchen.",
     "downloading": "Wird heruntergeladen…",
-    "offsiteNote": "Hinweis"
+    "offsiteNote": "Hinweis",
+    "clientEncryptionSummary": "Clientseitige Verschlüsselung des neuesten Backups je Workload: {{encrypted}} verschlüsselt, {{unencrypted}} unverschlüsselt, {{unknown}} unbekannt.",
+    "clientEncryptionKeysMissing": "{{count}} verschlüsselte Workload(s) nutzen einen Schlüssel, den der Schlüsselspeicher von RESURGAM nicht hat. Bewahren Sie ihn anderswo sicher auf — ohne ihn lassen sich die Backups nicht wiederherstellen.",
+    "keyFingerprint": "Schlüssel-Fingerprint",
+    "keyInKeyStore": "Schlüssel im Schlüsselspeicher",
+    "cryptMode": {
+      "encrypt": "Verschlüsselt",
+      "sign-only": "Nur signiert",
+      "none": "Nicht verschlüsselt",
+      "mixed": "Gemischt",
+      "unknown": "Unbekannt"
+    },
+    "capacity": "Kapazität",
+    "noCapacity": "Keine Datastores enthalten Backups dieses Mandanten.",
+    "capacityIntro": "Auf Datastore-Ebene: Ein Datastore kann auch andere Backups enthalten, daher werden nur Füllstand und Prognose gezeigt. Die Prognose nutzt das Netto-Wachstum der letzten 30 Tage (neue Backups abzüglich dessen, was Pruning freigibt).",
+    "used": "Belegt",
+    "forecast": "Prognose",
+    "fullIn": "Voll in",
+    "fullInDays": "{{days}} Tagen ({{date}})",
+    "forecastStatus": {
+      "growing": "Wachsend",
+      "not_growing": "Nicht wachsend",
+      "insufficient_history": "Zu wenig Verlauf",
+      "not_applicable": "S3 (keine feste Grösse)",
+      "no_data": "Nicht gemessen"
+    }
   },
   "apiTokens": {
     "title": "API-Tokens",
@@ -1850,7 +1876,7 @@
       "modeManual": "Manuell (Skript)",
       "storage": "Zielspeicher (Inhalt images)",
       "vmid": "VMID der Vorlage",
-      "vmidHint": "Leer = nächste freie VMID des Clusters.",
+      "vmidHint": "Leer = die kleinste freie VMID ab 9000, neben den anderen Templates.",
       "image": "Basis-Image",
       "imageDownload": "Von cloud.debian.org herunterladen",
       "imageNode": "Image auf der Node",
@@ -2867,5 +2893,16 @@
     "check": "Prüfen",
     "turnOn": "Einschalten",
     "turnOff": "Ausschalten"
+  },
+  "templateReplace": {
+    "label": "Vorheriges Template (VMID {{vmid}}) nach erfolgreichem Build entfernen",
+    "hint": "Nur ein Template, das RESURGAM selbst gebaut hat, und nur solange kein Lab-Lauf, Disk Mount oder Malware-Scan es verwendet. Sonst bleibt es bestehen und Sie erfahren den Grund.",
+    "removed": "Das vorherige Template (VMID {{vmid}}) wurde entfernt.",
+    "kept": {
+      "in_use": "Das vorherige Template (VMID {{vmid}}) wurde behalten: {{detail}}. Entfernen Sie es später in Proxmox VE, falls Sie es nicht mehr brauchen.",
+      "not_a_resurgam_template": "Das vorherige Template (VMID {{vmid}}) wurde behalten: Es wurde nicht von RESURGAM gebaut.",
+      "not_found": "Das vorherige Template (VMID {{vmid}}) existiert nicht mehr im Cluster.",
+      "failed": "Das vorherige Template (VMID {{vmid}}) konnte nicht entfernt werden: {{detail}}. Entfernen Sie es in Proxmox VE, falls Sie es nicht mehr brauchen."
+    }
   }
 }

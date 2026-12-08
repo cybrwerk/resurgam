@@ -611,6 +611,49 @@ describe("LabReadinessPill", () => {
     expect(pveClustersApi.labReadiness).not.toHaveBeenCalled();
   });
 
+  it("offers to replace the previous template and reports what happened to it", async () => {
+    vi.mocked(pveClustersApi.storageConfig).mockResolvedValue([
+      { storage: "local-lvm", type: "lvmthin", content: ["images"], nodes: null, path: null, shared: false, disabled: false, snippets_capable: false },
+    ]);
+    vi.mocked(pveClustersApi.labNextVmid).mockResolvedValue({ vmid: 9006 });
+    vi.mocked(pveClustersApi.startLabAgentJob).mockResolvedValue(
+      job({ kind: "template_build", status: "running", steps: [], runner: "agent" }),
+    );
+    vi.mocked(pveClustersApi.labSetupJob).mockResolvedValue(
+      job({
+        kind: "template_build",
+        runner: "agent",
+        result: {
+          template_vmid: 9006,
+          previous_template: { previous_vmid: 9004, removed: true, reason: "removed", detail: null },
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(
+      <LabComputeSetup
+        cluster={{ ...CLUSTER, is_lab_compute: true, lab_agent_node: "pve1", lab_appliance_template_vmid: 9004 }}
+        onClose={() => {}}
+      />,
+    );
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "pve1" })).toBeChecked());
+    await goToStep(user, 4);
+
+    const replace = await screen.findByLabelText("Remove the previous template (VMID 9004) after a successful build");
+    expect(replace).toBeChecked();
+    const storage = await screen.findByLabelText("Target storage (content images)");
+    await waitFor(() => expect(within(storage).getByRole("option", { name: /local-lvm/ })).toBeInTheDocument());
+    await user.selectOptions(storage, "local-lvm");
+    await user.click(screen.getByRole("button", { name: "Build template" }));
+    await waitFor(() =>
+      expect(pveClustersApi.startLabAgentJob).toHaveBeenCalledWith(
+        CLUSTER.id,
+        expect.objectContaining({ kind: "template_build", replace_previous: true }),
+      ),
+    );
+    expect(await screen.findByText("The previous template (VMID 9004) was removed.")).toBeInTheDocument();
+  });
+
   it("pairs the node with a one-time command and then builds the template with the agent", async () => {
     const pairing = {
       id: "pair-1",

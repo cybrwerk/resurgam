@@ -35,6 +35,9 @@ class TaskType(str, Enum):
 
 class TaskStatus(str, Enum):
     OK = "ok"
+    # PBS ended the task with "WARNINGS: n" -- it finished, but something
+    # needs a look (e.g. a verify that skipped a few chunks' worth of work).
+    WARNING = "warning"
     ERROR = "error"
     RUNNING = "running"
     UNKNOWN = "unknown"

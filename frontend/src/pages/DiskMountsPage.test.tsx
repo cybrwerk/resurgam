@@ -421,12 +421,15 @@ describe("DiskMountsPage", () => {
     await user.click(await screen.findByRole("button", { name: "Setup" }));
     const setup = screen.getByTestId("disk-mount-setup");
     await user.type(within(setup).getByLabelText("Storage for the template"), "local-lvm");
+    // The placement already has a helper template: replacing it is offered and on by default.
+    expect(within(setup).getByLabelText(/Remove the previous template \(VMID \d+\)/)).toBeChecked();
     await user.click(within(setup).getByRole("button", { name: "Build with lab agent" }));
     await waitFor(() =>
       expect(pveClustersApi.startLabAgentJob).toHaveBeenCalledWith("pve-1", {
         kind: "share_helper_template_build",
         storage: "local-lvm",
         image_source: "download",
+        replace_previous: true,
       }),
     );
   });

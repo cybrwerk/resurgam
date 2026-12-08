@@ -233,6 +233,28 @@ def test_offsite_statuses_for_pulled_copies(client, platform_admin_headers, db_s
     assert body["thresholds"] == {"offsite_lag_warning_hours": 36, "offsite_lag_critical_hours": 72}
 
 
+def test_offsite_ignores_snapshots_pbs_already_pruned(client, platform_admin_headers, db_session, two_sites):
+    """Live test 2026-12-07: a group with 24 backups on PBS showed 695
+    uncopied ones -- the Collector keeps rows of pruned snapshots."""
+    from resurgam_api.models.inventory import BackupSnapshot
+
+    s = two_sites
+    source = _group(db_session, s["store_a"], "100", (100, 50, 6))
+    _group(db_session, s["store_b"], "100", (100,))
+    pruned = db_session.query(BackupSnapshot).filter_by(backup_group_id=source).all()
+    for snapshot in pruned:
+        if snapshot.snapshot_time < NOW - timedelta(hours=40):
+            snapshot.last_synced_at = NOW - timedelta(days=2)
+    # The 100 h one is still listed, the 50 h one was pruned since.
+    min(pruned, key=lambda x: x.snapshot_time).last_synced_at = datetime.now(UTC)
+    db_session.commit()
+
+    offsite = _offsite_by_id(client.get("/api/v1/backup-gaps", headers=platform_admin_headers).json())
+    assert offsite["100"]["status"] == "ok"
+    assert offsite["100"]["uncopied_count"] == 1
+    assert offsite["100"]["lag_hours"] == pytest.approx(6, abs=0.1)
+
+
 def test_offsite_lag_over_critical_threshold(client, platform_admin_headers, db_session, two_sites):
     s = two_sites
     _group(db_session, s["store_a"], "100", (200, 90))

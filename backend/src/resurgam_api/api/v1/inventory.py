@@ -499,7 +499,7 @@ def list_pbs_instance_tasks(
         ),
     ),
     status: str | None = Query(
-        default=None, description="Only tasks in this status: `running`, `ok`, `error` or `unknown`."
+        default=None, description="Only tasks in this status: `running`, `ok`, `warning`, `error` or `unknown`."
     ),
     limit: int = Query(
         default=1000,
@@ -546,7 +546,7 @@ def list_tasks(
         ),
     ),
     status: str | None = Query(
-        default=None, description="Only tasks in this status: `running`, `ok`, `error` or `unknown`."
+        default=None, description="Only tasks in this status: `running`, `ok`, `warning`, `error` or `unknown`."
     ),
     started_after: datetime | None = Query(
         default=None, description="Only tasks started at or after this time (ISO 8601)."

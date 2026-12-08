@@ -1066,6 +1066,7 @@
     "started": "Started",
     "ended": "Ended",
     "taskStatusOk": "OK",
+    "taskStatusWarning": "Warnings",
     "taskStatusError": "Error",
     "taskStatusRunning": "Running",
     "taskStatusUnknown": "Unknown",
@@ -1289,7 +1290,32 @@
     "generatingPdfHint": "The report is being generated. This can take up to a minute for a long period; the download starts automatically.",
     "pdfFailed": "The PDF could not be generated. Try again.",
     "downloading": "Downloading…",
-    "offsiteNote": "Note"
+    "offsiteNote": "Note",
+    "clientEncryptionSummary": "Client-side encryption of each workload's newest backup: {{encrypted}} encrypted, {{unencrypted}} not encrypted, {{unknown}} unknown.",
+    "clientEncryptionKeysMissing": "{{count}} encrypted workload(s) use a key RESURGAM's key store does not hold. Keep that key safe elsewhere — without it the backups cannot be restored.",
+    "keyFingerprint": "Key fingerprint",
+    "keyInKeyStore": "Key in key store",
+    "cryptMode": {
+      "encrypt": "Encrypted",
+      "sign-only": "Signed only",
+      "none": "Not encrypted",
+      "mixed": "Mixed",
+      "unknown": "Unknown"
+    },
+    "capacity": "Capacity",
+    "noCapacity": "No datastores hold this customer's backups.",
+    "capacityIntro": "Datastore level: a datastore may also hold other backups, so only fill level and forecast are shown. The forecast uses the net growth of the last 30 days (new backups minus what pruning frees).",
+    "used": "Used",
+    "forecast": "Forecast",
+    "fullIn": "Full in",
+    "fullInDays": "{{days}} days ({{date}})",
+    "forecastStatus": {
+      "growing": "Growing",
+      "not_growing": "Not growing",
+      "insufficient_history": "Too little history",
+      "not_applicable": "S3 (no fixed size)",
+      "no_data": "Not measured"
+    }
   },
   "apiTokens": {
     "title": "API tokens",
@@ -1850,7 +1876,7 @@
       "modeManual": "Manual (script)",
       "storage": "Target storage (content images)",
       "vmid": "Template VMID",
-      "vmidHint": "Empty = the cluster's next free VMID.",
+      "vmidHint": "Empty = the lowest free VMID from 9000 up, next to the other templates.",
       "image": "Base image",
       "imageDownload": "Download from cloud.debian.org",
       "imageNode": "Image on the node",
@@ -2867,5 +2893,16 @@
     "check": "Check",
     "turnOn": "Turn on",
     "turnOff": "Turn off"
+  },
+  "templateReplace": {
+    "label": "Remove the previous template (VMID {{vmid}}) after a successful build",
+    "hint": "Only a template RESURGAM built itself, and only while no lab run, Disk Mount or malware scan is using it. Otherwise it stays and you are told why.",
+    "removed": "The previous template (VMID {{vmid}}) was removed.",
+    "kept": {
+      "in_use": "The previous template (VMID {{vmid}}) was kept: {{detail}}. Remove it later in Proxmox VE if you no longer need it.",
+      "not_a_resurgam_template": "The previous template (VMID {{vmid}}) was kept: it was not built by RESURGAM.",
+      "not_found": "The previous template (VMID {{vmid}}) no longer exists on the cluster.",
+      "failed": "The previous template (VMID {{vmid}}) could not be removed: {{detail}}. Remove it in Proxmox VE if you no longer need it."
+    }
   }
 }

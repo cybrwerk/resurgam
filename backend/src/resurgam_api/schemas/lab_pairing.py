@@ -86,7 +86,7 @@ class LabAgentSetupJobCreate(BaseModel):
         default=None,
         ge=100,
         le=999999999,
-        description="VMID for the template; omitted = PVE's next free VMID.",
+        description="VMID for the template; omitted = the lowest free VMID from 9000 up, next to the other templates.",
     )
     image_source: Literal["download", "node_image"] = Field(
         default="download",
@@ -97,6 +97,13 @@ class LabAgentSetupJobCreate(BaseModel):
         default=None,
         max_length=255,
         description="With image_source `node_image`: absolute path, or a PVE volume with content `import`.",
+    )
+    replace_previous: bool = Field(
+        default=False,
+        description="After a successful build, remove the template it replaces (the cluster's current lab template "
+        "or share helper template) -- only if it is a template RESURGAM built (template flag and RESURGAM's "
+        "template name) and no lab run, Disk Mount or malware scan on the cluster is still using it. The outcome "
+        "is in the job result (`previous_template`) and the audit log.",
     )
 
 

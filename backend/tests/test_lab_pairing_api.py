@@ -522,3 +522,145 @@ def test_unclaimed_and_silent_agent_jobs_fail(
     db_session.commit()
     polled = client.get(f"{BASE}/{cluster_id}/lab-setup/jobs/{job['id']}", headers=platform_admin_headers).json()
     assert polled["error_code"] == "agent_stopped_reporting"
+
+
+def _finish_agent_build(client, platform_admin_headers, db_session, cluster_id, *, previous_name, **extra):
+    """An agent template build at VMID 9010 that replaces template 9003 named
+    `previous_name`; returns (fake PVE, polled job)."""
+    fake = _pve_for_template(monkeypatch=extra.pop("monkeypatch"), nextid="9010")
+    fake.routes[("GET", "/api2/json/cluster/resources")] = FakeResponse(
+        {
+            "data": [
+                {"vmid": 105, "node": "pve1", "type": "qemu", "name": "prod"},
+                {"vmid": 9003, "node": "pve1", "type": "qemu", "name": previous_name},
+            ]
+        }
+    )
+    fake.routes[("GET", "/api2/json/nodes/pve1/qemu/9003/config")] = FakeResponse(
+        {"data": {"name": previous_name, "template": 1}}
+    )
+    fake.routes[("DELETE", "/api2/json/nodes/pve1/qemu/9003")] = FakeResponse({"data": "UPID:pve1:destroy:9003:"})
+    cluster = db_session.get(PveCluster, cluster_id)
+    cluster.lab_appliance_template_vmid = 9003
+    db_session.commit()
+    token = _paired_agent(client, platform_admin_headers, db_session, cluster_id)
+    agent = {"Authorization": f"Bearer {token}"}
+    job = _start_agent_build(client, platform_admin_headers, cluster_id, vmid=9010, **extra).json()
+    client.post(f"/api/v1/lab-agent/setup-jobs/{job['id']}/claim", headers=agent)
+    done = client.post(
+        f"/api/v1/lab-agent/setup-jobs/{job['id']}/status",
+        json={"status": "succeeded", "steps": [], "result": {"template_vmid": 9010}},
+        headers=agent,
+    )
+    assert done.status_code == 204, done.text
+    polled = client.get(f"{BASE}/{cluster_id}/lab-setup/jobs/{job['id']}", headers=platform_admin_headers).json()
+    return fake, polled
+
+
+def test_agent_build_replaces_the_previous_resurgam_template(
+    client, platform_admin_headers, db_session, artifacts, ca_file, monkeypatch
+):
+    """0.3.4 live test: a rebuild left the old template behind on PVE."""
+    cluster_id = _create_cluster(client, platform_admin_headers, db_session)
+    fake, polled = _finish_agent_build(
+        client,
+        platform_admin_headers,
+        db_session,
+        cluster_id,
+        previous_name="resurgam-lab-appliance-template",
+        replace_previous=True,
+        monkeypatch=monkeypatch,
+    )
+    assert polled["status"] == "succeeded"
+    assert polled["result"]["previous_template"] == {
+        "previous_vmid": 9003,
+        "removed": True,
+        "reason": "removed",
+        "detail": None,
+    }
+    assert fake.called("DELETE", "/api2/json/nodes/pve1/qemu/9003")
+    assert db_session.get(PveCluster, cluster_id).lab_appliance_template_vmid == 9010
+
+
+def test_agent_build_never_removes_a_template_resurgam_did_not_build(
+    client, platform_admin_headers, db_session, artifacts, ca_file, monkeypatch
+):
+    cluster_id = _create_cluster(client, platform_admin_headers, db_session)
+    fake, polled = _finish_agent_build(
+        client,
+        platform_admin_headers,
+        db_session,
+        cluster_id,
+        previous_name="my-own-debian-template",
+        replace_previous=True,
+        monkeypatch=monkeypatch,
+    )
+    assert polled["status"] == "succeeded"
+    assert polled["result"]["previous_template"]["reason"] == "not_a_resurgam_template"
+    assert not fake.called("DELETE", "/api2/json/nodes/pve1/qemu/9003")
+
+
+def test_agent_build_keeps_the_previous_template_unless_asked(
+    client, platform_admin_headers, db_session, artifacts, ca_file, monkeypatch
+):
+    cluster_id = _create_cluster(client, platform_admin_headers, db_session)
+    fake, polled = _finish_agent_build(
+        client,
+        platform_admin_headers,
+        db_session,
+        cluster_id,
+        previous_name="resurgam-lab-appliance-template",
+        monkeypatch=monkeypatch,
+    )
+    assert polled["status"] == "succeeded"
+    assert "previous_template" not in polled["result"]
+    assert not fake.called("DELETE", "/api2/json/nodes/pve1/qemu/9003")
+
+
+def test_template_vmid_suggestion_starts_at_9000(client, platform_admin_headers, db_session, artifacts, monkeypatch):
+    """PVE's nextid suggested 107 -- between the production VMs."""
+    fake = _pve_for_template(monkeypatch, nextid="107")
+    fake.routes[("GET", "/api2/json/cluster/resources")] = FakeResponse(
+        {
+            "data": [
+                {"vmid": vmid, "node": "pve1", "type": "qemu", "name": f"vm-{vmid}"}
+                for vmid in (100, 105, 106, 9000, 9001, 9003)
+            ]
+        }
+    )
+    cluster_id = _create_cluster(client, platform_admin_headers, db_session)
+    response = client.get(f"{BASE}/{cluster_id}/lab-setup/next-vmid", headers=platform_admin_headers)
+    assert response.json() == {"vmid": 9002}
+
+
+def test_agent_build_keeps_the_previous_template_while_a_lab_run_is_active(
+    client, platform_admin_headers, db_session, artifacts, ca_file, monkeypatch
+):
+    from resurgam_api.models.application_group import ApplicationGroup
+    from resurgam_api.models.restore_test import RestoreTestPlan
+    from resurgam_api.models.tenancy import Customer
+
+    cluster_id = _create_cluster(client, platform_admin_headers, db_session)
+    customer = Customer(name="Lab Co", slug="lab-co", debitor_number="D-9", match_code="LAB")
+    db_session.add(customer)
+    db_session.flush()
+    group = ApplicationGroup(customer_id=customer.id, name="web stack")
+    db_session.add(group)
+    db_session.flush()
+    db_session.add(
+        RestoreTestPlan(application_group_id=group.id, pve_cluster_id=cluster_id, vnet_name="lab1", status="running")
+    )
+    db_session.commit()
+
+    fake, polled = _finish_agent_build(
+        client,
+        platform_admin_headers,
+        db_session,
+        cluster_id,
+        previous_name="resurgam-lab-appliance-template",
+        replace_previous=True,
+        monkeypatch=monkeypatch,
+    )
+    assert polled["status"] == "succeeded"
+    assert polled["result"]["previous_template"]["reason"] == "in_use"
+    assert not fake.called("DELETE", "/api2/json/nodes/pve1/qemu/9003")
