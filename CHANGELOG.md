@@ -4,7 +4,12 @@ Release notes for RESURGAM appliance releases. One `## <version>` section per re
 first -- `appliance/release/build-bundle.sh` copies the section for the version in `VERSION` into
 the signed update bundle, where the appliance's Updates page shows it before you apply it.
 
-## Unreleased
+## 0.3.5
+
+Follow-ups to 0.3.4: PBS task warnings, more in the Recovery Evidence report, a 3-2-1 fix found in a
+live PBS-to-PBS sync test, and two Recovery Lab setup fixes from a live run. Update from 0.3.4 in
+System Settings -> Updates. Then re-import the Zabbix template (revision 0.3-8). The lab agent does
+not need an update.
 
 - **PBS tasks with warnings are no longer errors.** A task PBS ends with `WARNINGS: n` (e.g. a verify
   that finished with a few warnings) now has its own status `warning`: yellow in Tasks and Jobs,
