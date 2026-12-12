@@ -379,3 +379,26 @@ cause.
 - The frontend method/cluster picker (`FileIndexExcludePatternsModal.tsx`) and the customer-level
   ephemeral-boot settings (`CustomersPage.tsx`) are built and tested but were not part of this
   session's live verification (the live runs above were driven directly through the API).
+
+## Root cause of the chunk read-back timeout (2026-12-12)
+
+The "got timeout" of finding #7, left unresolved above, is a per-call timeout inside PVE, found by
+reading PVE 9.3's own code. `agent/file-read` (`PVE/API2/Qemu/Agent.pm`) reads a file with
+`guest-file-read` calls of up to 1 MiB each (`$read_size = 1024 * 1024`), and PVE's QMP client
+(`PVE/QMPClient.pm`) gives `guest-file-read` no special timeout. It gets the default of **5 seconds**
+per call. A Windows guest agent has to push a ~1 MB chunk (1.3 MB as base64) over the virtio serial
+port within that time. Row-bounded chunks of 5000 rows reached ~1.1 MB with long Windows paths, so
+most of them made it and some did not. That explains every observation above: the failure is
+deterministic around a size, a synthetic 900 KB file sometimes passed, and neither retries nor a
+Defender exclusion changed it.
+
+**Fix:** chunks are bounded by bytes, not rows: at most 256 KiB, and a row is never split.
+PowerShell counts each row's UTF-8 bytes plus CRLF and starts a new file before the limit;
+Linux uses `split -C`. Each `guest-file-read` then carries about a quarter of what timed out.
+
+**Live-verified 2026-12-12** on the same Windows guest (PVE 9.3.1, `guest_exec_live` path, default
+excludes): 117 chunks, 228,660 entries (30 MB) read back with no timeout and no retry. Per-chunk reads
+took 1.0-1.4 s (none over 3 s), after a 6-minute guest-side walk. Before the fix, every run failed
+at about chunk 24 (~120,000 entries). Guest agent responsive afterwards, cleanup clean.
+`guest_exec_live` and `guest_exec_ephemeral` (same read path) are no longer blocked by this.
+

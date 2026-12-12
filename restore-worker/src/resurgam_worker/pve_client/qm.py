@@ -361,18 +361,12 @@ def guest_file_read_all(
     module) because `pvesh`'s REST path is node-scoped, while `qm`'s own
     commands resolve a vmid cluster-wide on their own.
 
-    A real, decisive ceiling confirmed live (2026-09-25): PVE's own
-    `file-read` fails deterministically (`"got timeout"`, QGA-level) on a
-    44MB file, independent of retry count -- 3, 8, and 40 retries all
-    exhausted identically, and a clean re-run ruled out an unrelated
-    network confound. `pvesh get /nodes/<node>/qemu/<vmid>/agent` was
-    checked directly and carries no lower-level chunked-read primitive
-    (no offset-based `file-open`/`file-read`/`file-close`) to fall back
-    to -- this is a genuine, non-configurable, undocumented ceiling, not
-    a transient lock that a bigger retry budget could wait out. The real
-    fix is the caller never handing this function a large file in the
-    first place: `lab_agent.file_index.build_enumeration_command` now
-    writes many small chunk files instead of one big listing, and
+    Size: PVE's `file-read` reads in `guest-file-read` calls of up to
+    1 MiB, each with the QMP client's default 5-second timeout (PVE 9.3
+    `Agent.pm`/`QMPClient.pm`). A slow Windows guest agent misses that on
+    ~1 MB, so callers must only hand this function small files:
+    `lab_agent.file_index` caps its chunk files at 256 KiB (ADR 0021,
+    "Root cause of the chunk read-back timeout", 2026-12-12) and
     `lab_agent.daemon._read_and_submit_chunks` reads them one at a time.
 
     Retries on failure (`retries`/`retry_delay_seconds`) still matter for
