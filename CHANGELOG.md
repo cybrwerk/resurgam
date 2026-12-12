@@ -4,7 +4,10 @@ Release notes for RESURGAM appliance releases. One `## <version>` section per re
 first -- `appliance/release/build-bundle.sh` copies the section for the version in `VERSION` into
 the signed update bundle, where the appliance's Updates page shows it before you apply it.
 
-## Unreleased
+## 0.3.7
+
+Chat and webhook notifications, and malware scans of container and host backups. Update from 0.3.5 or
+0.3.6 in System Settings -> Updates. The lab agent and the Zabbix template do not need an update.
 
 - **Chat and webhook notifications.** Alarms can now go to Microsoft Teams (Workflows webhook), Slack,
   ntfy, Gotify or any webhook, next to the alert mail: the same summaries, one message per change (new,
