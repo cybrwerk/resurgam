@@ -27,6 +27,7 @@ from resurgam_api.models.inventory import BackupGroup, ProtectionPolicy
 from resurgam_api.models.leg_applicability import ThreeTwoOneOneZeroLegSetting
 from resurgam_api.models.mail_settings import MailSettings
 from resurgam_api.models.mfa import RecoveryCode, TotpCredential, WebauthnCredential
+from resurgam_api.models.notification_channel import NotificationChannel
 from resurgam_api.models.oidc_settings import OidcSettings
 from resurgam_api.models.pbs import PbsInstance
 from resurgam_api.models.pve import (
@@ -228,6 +229,7 @@ def _wipe(db, keep_email: str) -> None:
     calling admin (break-glass) and their own role assignment."""
     keep = db.query(User).filter_by(email=keep_email).one()
     for model in (
+        NotificationChannel,
         ApplicationGroupMember,
         ApplicationGroup,
         BackupGroup,
@@ -733,3 +735,70 @@ def test_update_source_with_unusable_url_is_a_conflict(client, db_session, test_
     assert _section(body, "update_source")["conflict"] == 1
     db_session.expire_all()
     assert db_session.query(UpdateSourceSettings).one().repository_url == "https://gitlab.example.test/group/resurgam"
+
+
+# --- notification channels (ADR 0038) -------------------------------------------------------
+
+CHANNEL_URL = "https://hooks.slack.com/services/T000/B000/channel-secret-part"
+
+
+def test_notification_channels_round_trip_without_their_targets(
+    client, db_session, test_settings, platform_admin_headers
+):
+    from resurgam_api.models.tenancy import Customer
+
+    customer = Customer(name="Acme", slug="acme-nc", debitor_number="debitor-acme-nc", match_code="ANC")
+    db_session.add(customer)
+    db_session.commit()
+    for body in (
+        {"name": "Ops Slack", "kind": "slack", "target": {"url": CHANNEL_URL}, "min_severity": "critical"},
+        {
+            "name": "Acme ntfy",
+            "kind": "ntfy",
+            "customer_id": str(customer.id),
+            "target": {"topic": "acme-backups-secret-topic"},
+            "reminder_hours": 24,
+        },
+    ):
+        assert (
+            client.post("/api/v1/notification-channels", json=body, headers=platform_admin_headers).status_code == 201
+        )
+
+    response = client.get(URL, headers=platform_admin_headers)
+    assert "channel-secret-part" not in response.text
+    assert "acme-backups-secret-topic" not in response.text
+    exported = response.json()["sections"]["notification_channels"]
+    # Sorted by customer slug, platform channels (no slug) first.
+    assert [(c["customer_slug"], c["name"], c["target_set"]) for c in exported] == [
+        (None, "Ops Slack", True),
+        ("acme-nc", "Acme ntfy", True),
+    ]
+
+    original = response.json()
+    db_session.query(NotificationChannel).delete()
+    db_session.query(SecretReference).filter(SecretReference.purpose == "notification_channel").delete()
+    db_session.commit()
+
+    body = _import(client, platform_admin_headers, original, dry_run=False).json()
+    assert _section(body, "notification_channels")["create"] == 2
+    reenter = sorted((i["target"], i["page"]) for i in body["to_reenter"] if i["kind"] == "notification_channel_target")
+    assert reenter == [
+        ("Notification channel acme-nc/Acme ntfy (ntfy, https://ntfy.sh)", "/administration/customers"),
+        (
+            "Notification channel platform/Ops Slack (slack, https://hooks.slack.com)",
+            "/administration/system-settings?tab=notifications",
+        ),
+    ]
+    db_session.expire_all()
+    slack = db_session.query(NotificationChannel).filter_by(name="Ops Slack").one()
+    assert (slack.customer_id, slack.min_severity, slack.secret_ref_id) == (None, "critical", None)
+    ntfy = db_session.query(NotificationChannel).filter_by(name="Acme ntfy").one()
+    assert (ntfy.customer_id, ntfy.reminder_hours) == (customer.id, 24)
+
+    listed = client.get("/api/v1/notification-channels", headers=platform_admin_headers).json()
+    assert all(c["has_target"] is False for c in listed)
+
+    # Importing the same file again changes nothing and asks again only for
+    # the still-missing targets.
+    again = _import(client, platform_admin_headers, original, dry_run=False).json()
+    assert _section(again, "notification_channels")["skip"] == 2

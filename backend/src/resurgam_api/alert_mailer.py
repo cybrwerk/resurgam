@@ -104,13 +104,47 @@ class AlarmDigest:
         return self.new + self.escalated + self.still_open
 
 
-def _app_name(db: Session) -> str:
+def app_display_name(db: Session) -> str:
     branding = db.query(BrandingSettings).first()
     return (branding.app_name if branding else None) or "RESURGAM"
 
 
 def _sorted(alarms: list[AlarmOut]) -> list[AlarmOut]:
     return sorted(alarms, key=lambda a: (-_rank(a.severity), a.message.lower()))
+
+
+def digest_subject(app_name: str, scope_name: str, digest: AlarmDigest, *, test: bool = False) -> str:
+    """One-line summary of a digest -- the mail subject, and the title of
+    a chat/webhook notification (ADR 0038)."""
+    critical_open = sum(1 for a in digest.current if a.severity == "critical")
+    if test:
+        return f"[{app_name}] {scope_name}: test alert"
+    if digest.new or digest.escalated:
+        changed = len(digest.new) + len(digest.escalated)
+        subject = f"[{app_name}] {scope_name}: {changed} new alarm{'s' if changed != 1 else ''}"
+        if critical_open:
+            subject += f" ({critical_open} critical open)"
+        return subject
+    if digest.reminder:
+        open_count = len(digest.current)
+        return f"[{app_name}] {scope_name}: reminder, {open_count} alarm{'s' if open_count != 1 else ''} still open"
+    resolved = len(digest.resolved)
+    return f"[{app_name}] {scope_name}: {resolved} alarm{'s' if resolved != 1 else ''} resolved"
+
+
+def digest_sections(digest: AlarmDigest) -> list[tuple[str, list[tuple[str, str]]]]:
+    """(section title, [(severity, message)]) in display order; resolved
+    alarms carry the severity "resolved"."""
+    sections: list[tuple[str, list[tuple[str, str]]]] = []
+    if digest.new:
+        sections.append(("New", [(a.severity, a.message) for a in _sorted(digest.new)]))
+    if digest.escalated:
+        sections.append(("Escalated to critical", [(a.severity, a.message) for a in _sorted(digest.escalated)]))
+    if digest.still_open:
+        sections.append(("Still open", [(a.severity, a.message) for a in _sorted(digest.still_open)]))
+    if digest.resolved:
+        sections.append(("Resolved", [("resolved", s.message) for s in digest.resolved]))
+    return sections
 
 
 def render_alarm_mail(
@@ -122,31 +156,8 @@ def render_alarm_mail(
     test: bool = False,
 ) -> tuple[str, str, str]:
     """(subject, text body, HTML body) for one digest."""
-    critical_open = sum(1 for a in digest.current if a.severity == "critical")
-    if test:
-        subject = f"[{app_name}] {customer.name}: test alert"
-    elif digest.new or digest.escalated:
-        changed = len(digest.new) + len(digest.escalated)
-        subject = f"[{app_name}] {customer.name}: {changed} new alarm{'s' if changed != 1 else ''}"
-        if critical_open:
-            subject += f" ({critical_open} critical open)"
-    elif digest.reminder:
-        open_count = len(digest.current)
-        subject = (
-            f"[{app_name}] {customer.name}: reminder, {open_count} alarm{'s' if open_count != 1 else ''} still open"
-        )
-    else:
-        subject = f"[{app_name}] {customer.name}: {len(digest.resolved)} alarm{'s' if len(digest.resolved) != 1 else ''} resolved"
-
-    sections: list[tuple[str, list[tuple[str, str]]]] = []
-    if digest.new:
-        sections.append(("New", [(a.severity, a.message) for a in _sorted(digest.new)]))
-    if digest.escalated:
-        sections.append(("Escalated to critical", [(a.severity, a.message) for a in _sorted(digest.escalated)]))
-    if digest.still_open:
-        sections.append(("Still open", [(a.severity, a.message) for a in _sorted(digest.still_open)]))
-    if digest.resolved:
-        sections.append(("Resolved", [("resolved", s.message) for s in digest.resolved]))
+    subject = digest_subject(app_name, customer.name, digest, test=test)
+    sections = digest_sections(digest)
 
     intro = (
         f"This is a test message from the {app_name} alert mailer for {customer.name}. "
@@ -214,7 +225,21 @@ def build_digest(
     """Diff the customer's live alarms against what was already mailed.
     Returns the digest and the state rows to drop silently (alarms
     still open but now below the minimum severity)."""
-    min_rank = _rank(row.alarm_min_severity)
+    return diff_alarms(row.alarm_min_severity, row.alarm_reminder_hours, customer_alarms, states, now)
+
+
+def diff_alarms(
+    min_severity: str,
+    reminder_hours: int | None,
+    alarms: list[AlarmOut],
+    states: list,
+    now: datetime,
+) -> tuple[AlarmDigest, list]:
+    """`build_digest` for any delivery path: `states` are rows with
+    `entity_type`, `entity_id`, `severity` and `last_notified_at` -- the
+    mailer's per-customer rows or a notification channel's own (ADR 0038)."""
+    customer_alarms = alarms
+    min_rank = _rank(min_severity)
     all_keys = {_key(a) for a in customer_alarms}
     current = {_key(a): a for a in customer_alarms if _rank(a.severity) >= min_rank}
     by_key = {(s.entity_type, s.entity_id): s for s in states}
@@ -232,9 +257,9 @@ def build_digest(
     digest.resolved = [s for k, s in by_key.items() if k not in all_keys]
     below_threshold = [s for k, s in by_key.items() if k in all_keys and k not in current]
 
-    if row.alarm_reminder_hours and digest.still_open:
+    if reminder_hours and digest.still_open:
         oldest = min(by_key[_key(a)].last_notified_at for a in digest.still_open)
-        digest.reminder = oldest <= now - timedelta(hours=row.alarm_reminder_hours)
+        digest.reminder = oldest <= now - timedelta(hours=reminder_hours)
     return digest, below_threshold
 
 
@@ -242,7 +267,7 @@ def _needs_mail(row: CustomerNotificationSettings, digest: AlarmDigest) -> bool:
     return bool(digest.new or digest.escalated or digest.reminder or (digest.resolved and row.alarm_notify_resolved))
 
 
-def _dashboard_url(settings: Settings) -> str | None:
+def dashboard_url_for(settings: Settings) -> str | None:
     origin = (settings.frontend_origin or "").rstrip("/")
     return f"{origin}/" if origin.startswith(("http://", "https://")) else None
 
@@ -290,7 +315,7 @@ def _process_customer(
         digest.resolved = []
 
     subject, body_text, body_html = render_alarm_mail(
-        app_name=app_name, customer=customer, digest=digest, dashboard_url=_dashboard_url(settings)
+        app_name=app_name, customer=customer, digest=digest, dashboard_url=dashboard_url_for(settings)
     )
     row.alarm_last_attempt_at = now
     try:
@@ -362,7 +387,7 @@ def run_alert_mailer(db: Session, settings: Settings, now: datetime | None = Non
         if alarm.customer_id is not None:
             by_customer.setdefault(alarm.customer_id, []).append(alarm)
 
-    app_name = _app_name(db)
+    app_name = app_display_name(db)
     for row in active_rows:
         customer_id = row.customer_id
         try:
@@ -382,6 +407,10 @@ def send_test_alert(db: Session, settings: Settings, customer: Customer, recipie
     alarms = [a for a in compute_alarms(db, {customer.id}) if a.customer_id == customer.id]
     digest = AlarmDigest(still_open=alarms)
     subject, body_text, body_html = render_alarm_mail(
-        app_name=_app_name(db), customer=customer, digest=digest, dashboard_url=_dashboard_url(settings), test=True
+        app_name=app_display_name(db),
+        customer=customer,
+        digest=digest,
+        dashboard_url=dashboard_url_for(settings),
+        test=True,
     )
     send_email(db, settings, to=", ".join(recipients), subject=subject, body_text=body_text, body_html=body_html)

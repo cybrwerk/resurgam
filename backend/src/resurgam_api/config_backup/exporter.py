@@ -4,7 +4,7 @@ Never puts a secret into the document: no API token secrets (only the
 token ID, derived exactly like the PBS/PVE list endpoints derive it), no
 password hashes, no TOTP/WebAuthn/recovery-code material, no OIDC client
 secret, no SMTP password, no datastore encryption key, no lab-agent token
-hash, no update-source access token. Where such a secret exists the document only says *that* it existed
+hash, no update-source access token, no notification channel target. Where such a secret exists the document only says *that* it existed
 (`*_set` flags), so the import can list it under "to re-enter".
 """
 
@@ -30,6 +30,7 @@ from resurgam_api.models.instance_settings import InstanceSettings
 from resurgam_api.models.inventory import BackupGroup, ProtectionPolicy
 from resurgam_api.models.leg_applicability import ThreeTwoOneOneZeroLegSetting
 from resurgam_api.models.mail_settings import MailSettings
+from resurgam_api.models.notification_channel import NotificationChannel
 from resurgam_api.models.oidc_settings import OidcSettings
 from resurgam_api.models.pbs import PbsInstance
 from resurgam_api.models.pve import (
@@ -58,6 +59,7 @@ from resurgam_api.schemas.config_backup import (
     InstanceSettingsSection,
     LegApplicabilityEntry,
     MailSettingsSection,
+    NotificationChannelEntry,
     NotificationSettingsEntry,
     OidcSettingsSection,
     PbsInstanceEntry,
@@ -382,6 +384,26 @@ def _pricing_plans(db: Session, lookup: _Lookup) -> list[PricingPlanEntry]:
     return sorted(out, key=lambda p: (p.customer_slug or "", p.name))
 
 
+def _notification_channels(db: Session, lookup: _Lookup) -> list[NotificationChannelEntry]:
+    out = [
+        NotificationChannelEntry(
+            customer_slug=lookup.slug(channel.customer_id),
+            name=channel.name,
+            kind=channel.kind,
+            enabled=channel.enabled,
+            target_display=channel.target_display,
+            url_policy=channel.url_policy,
+            min_severity=channel.min_severity,
+            notify_resolved=channel.notify_resolved,
+            reminder_hours=channel.reminder_hours,
+            target_set=channel.secret_ref_id is not None,
+        )
+        for channel in db.query(NotificationChannel).all()
+        if channel.customer_id is None or lookup.slug(channel.customer_id) is not None
+    ]
+    return sorted(out, key=lambda c: (c.customer_slug or "", c.name.lower()))
+
+
 def _scope_ref(lookup: _Lookup, scope_type: str, scope_id: uuid.UUID | None) -> RoleScopeRef | None | bool:
     """The natural-key scope, None for global, or False when the scoped
     object no longer exists (the assignment is then left out)."""
@@ -529,6 +551,7 @@ def build_config_backup(db: Session, settings: Settings) -> ConfigBackupDocument
             datastore_assignments=_datastore_assignments(db, lookup),
             protection_policies=_protection_policies(lookup),
             pricing_plans=_pricing_plans(db, lookup),
+            notification_channels=_notification_channels(db, lookup),
             users=_users(db, lookup),
             backup_group_settings=_backup_group_settings(db, lookup),
             application_groups=_application_groups(db, lookup),

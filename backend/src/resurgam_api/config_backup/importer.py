@@ -45,6 +45,7 @@ from resurgam_api.models.instance_settings import InstanceSettings
 from resurgam_api.models.inventory import BackupGroup, ProtectionPolicy
 from resurgam_api.models.leg_applicability import ThreeTwoOneOneZeroLegSetting
 from resurgam_api.models.mail_settings import MailSettings
+from resurgam_api.models.notification_channel import NotificationChannel
 from resurgam_api.models.oidc_settings import OidcSettings
 from resurgam_api.models.pbs import ConnectionHealthStatus, PbsInstance
 from resurgam_api.models.pve import (
@@ -85,6 +86,7 @@ SECTION_ORDER = (
     "datastore_assignments",
     "protection_policies",
     "pricing_plans",
+    "notification_channels",
     "users",
     "backup_group_settings",
     "application_groups",
@@ -97,6 +99,7 @@ _PAGES = {
     "users": "/administration/users-roles",
     "integrations": "/administration/integrations",
     "system": "/administration/system-settings",
+    "customers": "/administration/customers",
 }
 
 _RANK = {"skip": 0, "update": 1, "create": 2, "conflict": 3}
@@ -798,6 +801,73 @@ def _import_pricing_plans(ctx: _Ctx, doc: ConfigBackupDocument) -> None:
         ctx.db.flush()
 
 
+def _import_notification_channels(ctx: _Ctx, doc: ConfigBackupDocument) -> None:
+    """Channels come without their target (a secret): a new channel is
+    created without one and listed under "to re-enter"; an existing one
+    keeps its stored target. Until a target is entered the channel reports
+    "target settings are missing" instead of sending (ADR 0038)."""
+    seen: set[str] = set()
+    for entry in doc.sections.notification_channels:
+        key = f"{entry.customer_slug or 'platform'}/{entry.name}"
+        if key in seen:
+            ctx.record("notification_channels", key, "conflict", "more than one channel with this name in the file")
+            continue
+        seen.add(key)
+        customer_id = None
+        if entry.customer_slug:
+            customer = _customer(ctx, entry.customer_slug)
+            if customer is None:
+                ctx.record("notification_channels", key, "conflict", f"customer '{entry.customer_slug}' not found")
+                continue
+            customer_id = customer.id
+        query = ctx.db.query(NotificationChannel).filter_by(name=entry.name)
+        query = (
+            query.filter(NotificationChannel.customer_id.is_(None))
+            if customer_id is None
+            else query.filter_by(customer_id=customer_id)
+        )
+        try:
+            row = _one(query.all())
+        except _Ambiguous:
+            ctx.record("notification_channels", key, "conflict", "more than one existing channel with this name")
+            continue
+        values = entry.model_dump(exclude={"customer_slug", "name", "target_set", "target_display"})
+        if row is None:
+            row = NotificationChannel(
+                customer_id=customer_id, name=entry.name, target_display=entry.target_display, **values
+            )
+            ctx.db.add(row)
+            ctx.db.flush()
+            ctx.record("notification_channels", key, "create")
+        else:
+            if row.kind != entry.kind:
+                ctx.record(
+                    "notification_channels",
+                    key,
+                    "conflict",
+                    f"an existing channel with this name is a {row.kind} channel",
+                )
+                continue
+            values.pop("url_policy")  # follows the stored target, which stays
+            changed = _assign(row, values)
+            ctx.record(
+                "notification_channels",
+                key,
+                "update" if changed else "skip",
+                _changed_reason(changed) if changed else None,
+            )
+        if entry.target_set and row.secret_ref_id is None:
+            ctx.reenter.append(
+                ReEnterItem(
+                    kind="notification_channel_target",
+                    target=f"Notification channel {key} ({entry.kind}, {entry.target_display})",
+                    target_id=ctx.target_id(row),
+                    page=_PAGES["customers"] if customer_id else f"{_PAGES['system']}?tab=notifications",
+                    detail="Edit the channel, enter its webhook URL / topic / token again, and send a test.",
+                )
+            )
+
+
 # --- users -------------------------------------------------------------------------
 
 
@@ -1088,6 +1158,7 @@ def import_config_backup(
         _import_datastore_assignments(ctx, doc)
         _import_protection_policies(ctx, doc)
         _import_pricing_plans(ctx, doc)
+        _import_notification_channels(ctx, doc)
         _import_users(ctx, doc)
         _import_backup_group_settings(ctx, doc)
         _import_application_groups(ctx, doc)
@@ -1112,8 +1183,8 @@ def import_config_backup(
 
     ctx.notes.append(
         "Configuration backups never contain secrets: PBS/PVE token secrets, the SMTP password, the OIDC client "
-        "secret, datastore encryption keys, the lab-agent token and the update source's access token must be "
-        "entered again (see the list)."
+        "secret, datastore encryption keys, the lab-agent token, the update source's access token and the targets "
+        "of notification channels must be entered again (see the list)."
     )
     if any(entry.has_local_password and not entry.is_breakglass for entry in doc.sections.users):
         ctx.notes.append(

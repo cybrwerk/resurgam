@@ -46,7 +46,9 @@ has run out (`pve_job_reenable.run_due_reenables`, ADR 0018 addendum
 After the tick, at most every `ALERT_MAILER_INTERVAL_SECONDS`, the
 per-customer alert mailer (`alert_mailer.py`) mails alarm changes --
 right after the sync, which is what changes the alarms. Isolated too:
-mail trouble never affects the collector.
+mail trouble never affects the collector. The chat/webhook notification
+channels (`notifications/channels.py`, ADR 0038) run right after it, on
+the same interval and isolated the same way.
 """
 
 from __future__ import annotations
@@ -71,6 +73,7 @@ from resurgam_api.db import get_session_factory
 from resurgam_api.encryption_keys import adopt_datastore_keys
 from resurgam_api.instance_settings import effective_collector_poll_interval_minutes
 from resurgam_api.models.pbs import PbsInstance
+from resurgam_api.notifications.channels import run_notification_channels
 from resurgam_api.pve_job_reenable import run_due_reenables
 from resurgam_api.update_source import run_due_check
 
@@ -187,6 +190,11 @@ def run_forever() -> None:
                 except Exception:  # mail trouble must never stop the collector loop
                     db.rollback()
                     logger.exception("collector scheduler: alert mailer pass failed")
+                try:
+                    run_notification_channels(db, settings)
+                except Exception:  # nor may a chat or webhook target
+                    db.rollback()
+                    logger.exception("collector scheduler: notification channel pass failed")
 
         time.sleep(_TICK_SECONDS)
 
