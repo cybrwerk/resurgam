@@ -131,8 +131,19 @@ class OidcSettingsSection(BaseModel):
 
 
 class NotificationSettingsEntry(BaseModel):
-    report_notification_email: str | None = Field(default=None, description="Report recipient.")
-    report_notifications_enabled: bool = Field(default=False, description="Whether report mails are sent.")
+    report_notification_email: str | None = Field(default=None, description="Report recipients, comma-separated.")
+    report_notifications_enabled: bool = Field(
+        default=False,
+        description="Whether the scheduled report is mailed. After an import the first mail is the next one on "
+        "schedule, not the period already due.",
+    )
+    report_frequency: Literal["monthly", "quarterly"] = Field(
+        default="monthly", description="Report mailer: previous calendar month or quarter."
+    )
+    report_send_day: int = Field(default=1, ge=1, le=28, description="Report mailer: day of the month it is sent on.")
+    report_framework: bool = Field(
+        default=False, description="Report mailer: include ISO 27001 / SOC 2 / ISO 9001 control references."
+    )
     alarm_notification_email: str | None = Field(default=None, description="Alarm recipients, comma-separated.")
     alarm_notifications_enabled: bool = Field(default=False, description="Whether alarm mails are sent.")
     billing_notification_email: str | None = Field(default=None, description="Billing recipient.")

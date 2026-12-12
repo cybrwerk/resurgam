@@ -20,3 +20,12 @@ pve-qemu-kvm
 # proxmox-backup-file-restore's postinst builds the micro-VM initramfs with cpio but doesn't depend on
 # it (found installing into a minimal Debian 13); Debian's cloud image happens to ship it.
 cpio
+# The report mailer (ADR 0039) renders Recovery Evidence PDFs in the collector scheduler, which runs
+# natively: WeasyPrint's runtime libraries, the same set and font as the backend image (Dockerfile).
+libpango-1.0-0
+libpangocairo-1.0-0
+libcairo2
+libgdk-pixbuf-2.0-0
+libffi8
+shared-mime-info
+fonts-liberation

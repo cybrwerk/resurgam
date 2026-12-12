@@ -1,7 +1,18 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    SmallInteger,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -35,12 +46,37 @@ class CustomerNotificationSettings(Base, UUIDPrimaryKeyMixin, CreatedAtMixin):
     """
 
     __tablename__ = "customer_notification_settings"
+    __table_args__ = (
+        CheckConstraint(
+            "report_frequency IN ('monthly', 'quarterly')", name="ck_customer_notification_settings_report_frequency"
+        ),
+        CheckConstraint("report_send_day BETWEEN 1 AND 28", name="ck_customer_notification_settings_report_send_day"),
+    )
 
     customer_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("customers.id", ondelete="CASCADE"), nullable=False, unique=True
     )
-    report_notification_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Report mailer (`report_mailer.py`, ADR 0039): comma-separated
+    # recipients of the scheduled Recovery Evidence PDF.
+    report_notification_email: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     report_notifications_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # "monthly" (the previous calendar month) or "quarterly" (the previous
+    # calendar quarter), mailed on `report_send_day` (1-28, UTC) of the
+    # month after the period.
+    report_frequency: Mapped[str] = mapped_column(String(16), nullable=False, default="monthly")
+    report_send_day: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=1)
+    report_framework: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Last day of the last period delivered (or skipped when the mailer was
+    # switched on) -- the next mail covers the period after it.
+    report_last_period_end: Mapped[date | None] = mapped_column(Date, nullable=True)
+    report_last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    report_last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    report_last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The archived PDF of the last attempt (`report_history`), reused when a
+    # failed send is retried, so retries don't archive the same period twice.
+    report_last_history_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("report_history.id", ondelete="SET NULL"), nullable=True
+    )
     # Alert mailer (`notifications/alert_mailer.py`): one or more
     # comma-separated recipients, hence wider than the other two.
     alarm_notification_email: Mapped[str | None] = mapped_column(String(1024), nullable=True)

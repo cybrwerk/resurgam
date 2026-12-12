@@ -43,6 +43,7 @@ from resurgam_api.api.v1 import (
     pve_clusters,
     pve_lab_provisioning,
     pve_lab_setup,
+    report_mailer,
     reporting,
     restore_execution,
     restore_plans,
@@ -76,6 +77,7 @@ router.include_router(compliance_attestations.router)
 router.include_router(leg_applicability.router)
 router.include_router(notification_settings.router)
 router.include_router(alert_mailer.router)
+router.include_router(report_mailer.router)
 router.include_router(notification_channels.router)
 router.include_router(inventory.router)
 router.include_router(protection_policies.router)

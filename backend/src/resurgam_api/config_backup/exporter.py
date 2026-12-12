@@ -214,6 +214,9 @@ def _customers(db: Session, lookup: _Lookup) -> list[CustomerEntry]:
                 notification_settings=NotificationSettingsEntry(
                     report_notification_email=n.report_notification_email,
                     report_notifications_enabled=n.report_notifications_enabled,
+                    report_frequency=n.report_frequency,
+                    report_send_day=n.report_send_day,
+                    report_framework=n.report_framework,
                     alarm_notification_email=n.alarm_notification_email,
                     alarm_notifications_enabled=n.alarm_notifications_enabled,
                     billing_notification_email=n.billing_notification_email,

@@ -18,11 +18,14 @@ def _validate_email_format(value: str) -> str:
 
 class UpdateNotificationSettingsRequest(BaseModel):
     report_notification_email: str | None = Field(
-        default=None, description="Recipient for this customer's scheduled Recovery Evidence reports."
+        default=None,
+        description="Report recipients, comma-separated. Omit to leave unchanged. Prefer "
+        "PUT /customers/{id}/report-mailer, which also sets the schedule.",
     )
     report_notifications_enabled: bool = Field(
         default=False,
-        description="Whether report emails are actually sent. Requires report_notification_email to be set.",
+        description="Whether the scheduled report is mailed. Omit to leave unchanged. Requires "
+        "report_notification_email to be set.",
     )
     alarm_notification_email: str | None = Field(
         default=None,
@@ -42,14 +45,14 @@ class UpdateNotificationSettingsRequest(BaseModel):
         description="Whether billing emails are actually sent. Requires billing_notification_email to be set.",
     )
 
-    @field_validator("report_notification_email", "billing_notification_email")
+    @field_validator("billing_notification_email")
     @classmethod
     def _email_format(cls, value: str | None) -> str | None:
         if value is None:
             return None
         return _validate_email_format(value)
 
-    @field_validator("alarm_notification_email")
+    @field_validator("alarm_notification_email", "report_notification_email")
     @classmethod
     def _alarm_recipients(cls, value: str | None) -> str | None:
         if value is None:
@@ -71,9 +74,10 @@ class UpdateNotificationSettingsRequest(BaseModel):
 
 class NotificationSettingsOut(BaseModel):
     report_notification_email: str | None = Field(
-        description="Recipient for this customer's scheduled Recovery Evidence reports. Null if never configured."
+        description="This customer's report recipients, comma-separated (see /customers/{id}/report-mailer). "
+        "Null if never configured."
     )
-    report_notifications_enabled: bool = Field(description="Whether report emails are actually sent.")
+    report_notifications_enabled: bool = Field(description="Whether the scheduled report is mailed.")
     alarm_notification_email: str | None = Field(
         description="This customer's alarm recipients, comma-separated (see /customers/{id}/alert-mailer). "
         "Null if never configured."
