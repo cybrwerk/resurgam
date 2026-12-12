@@ -297,6 +297,25 @@ class PricingPlanEntry(BaseModel):
     currency: str = Field(default="CHF", min_length=3, max_length=3, description="ISO currency code.")
 
 
+class NotificationChannelEntry(BaseModel):
+    customer_slug: str | None = Field(
+        description="Customer whose alarms the channel receives, or null for a platform channel. With `name` the "
+        "natural key."
+    )
+    name: str = Field(description="Channel label (natural key together with `customer_slug`).")
+    kind: Literal["webhook", "teams", "slack", "ntfy", "gotify"] = Field(description="Channel type (ADR 0038).")
+    enabled: bool = Field(description="Whether notifications were being sent.")
+    target_display: str = Field(
+        description="Scheme, host and port of the target, for orientation only. The target itself (webhook URL, "
+        "topic, tokens) is a secret and never exported -- enter it again after the import."
+    )
+    url_policy: Literal["any", "public_only"] = Field(description="Who last set the target; see the channel API.")
+    min_severity: Literal["warning", "critical"] = Field(description="Lowest alarm severity sent.")
+    notify_resolved: bool = Field(description="Also send when an alarm clears.")
+    reminder_hours: int | None = Field(default=None, ge=1, le=720, description="Reminder interval; null = none.")
+    target_set: bool = Field(description="Whether the channel had a target stored at export time.")
+
+
 class RoleAssignmentEntry(BaseModel):
     role: RoleKey = Field(description="Role key.")
     scope_type: ScopeType = Field(description="Scope type of the assignment.")
@@ -396,6 +415,11 @@ class ConfigBackupSections(BaseModel):
     )
     protection_policies: list[ProtectionPolicyEntry] = Field(default_factory=list, description="Protection policies.")
     pricing_plans: list[PricingPlanEntry] = Field(default_factory=list, description="Pricing plans.")
+    notification_channels: list[NotificationChannelEntry] = Field(
+        default_factory=list,
+        description="Chat/webhook notification channels without their targets (secrets); absent in exports from "
+        "before 0.3.6.",
+    )
     users: list[UserEntry] = Field(
         default_factory=list,
         description="Users and role assignments. Not included: password hashes, TOTP/WebAuthn credentials, "
@@ -456,6 +480,7 @@ class ReEnterItem(BaseModel):
         "user_password",
         "branding_logo",
         "update_source_token",
+        "notification_channel_target",
     ] = Field(description="What has to be re-entered.")
     target: str = Field(description="Which object it belongs to (display name / natural key).")
     target_id: str | None = Field(

@@ -1,4 +1,4 @@
-"""YARA malware scan of VM backups (ADR 0036): scans, hits, accepting false
+"""YARA malware scan of backups (ADR 0036): scans, hits, accepting false
 positives, scheduled workloads, settings and rules."""
 
 import uuid
@@ -145,6 +145,7 @@ def _scan_out(
         customer_name=lookups.customer_name(group),
         snapshot_time=scan.snapshot_time,
         trigger=scan.trigger,
+        runner=scan.runner,
         full_scan=scan.full_scan,
         status=scan.status,
         verdict=yara_scans.verdict(scan, counts[0]),
@@ -326,15 +327,16 @@ def get_yara_scan(
     )
 
 
-@router.post("/scans", response_model=YaraScanOut, status_code=201, summary="Scan a VM backup for malware")
+@router.post("/scans", response_model=YaraScanOut, status_code=201, summary="Scan a backup for malware")
 def create_yara_scan(
     body: YaraScanCreateRequest,
     request: Request,
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> YaraScanOut:
-    """Queues a scan of one VM backup with the active rules, run by the scan
-    cluster's lab agent in a disposable, offline helper VM. Needs restore access
+    """Queues a scan of one backup with the active rules. A VM backup is scanned by the scan
+    cluster's lab agent in a disposable, offline helper VM; a container or host backup on the
+    appliance itself, read with the Proxmox file-restore tools. Needs restore access
     to the workload (`restore_operator` of its customer or `platform_admin`).
     Audited."""
     snapshot = db.get(BackupSnapshot, body.backup_snapshot_id)
@@ -369,8 +371,8 @@ def cancel_yara_scan(
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> YaraScanOut:
-    """A queued scan is cancelled at once; a running one is stopped by the agent
-    at its next progress report (within about a minute). Audited."""
+    """A queued scan is cancelled at once; a running one is stopped at its next progress
+    report (within about a minute on a lab agent, seconds on the appliance). Audited."""
     scan, group = _scan_or_404(db, scan_id, user, for_update=True)
     now = datetime.now(UTC)
     if scan.status == YaraScanStatus.QUEUED.value:
@@ -453,7 +455,7 @@ def accept_yara_hit(
 def list_yara_workloads(
     db: Session = Depends(get_db), user: AuthenticatedUser = Depends(get_current_user)
 ) -> YaraWorkloadsOut:
-    """Every visible VM workload that was scanned or is scheduled: the newest
+    """Every visible workload (VM, container or host) that was scanned or is scheduled: the newest
     scan's verdict, the last clean backup and whether it is scheduled. Same
     customer scope as every other workload view."""
     scope = visible_customer_ids(user)
@@ -499,14 +501,16 @@ def set_yara_workload_schedule(
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(_require_platform_admin),
 ) -> YaraWorkloadOut:
-    """Switches the daily scan of a VM workload's newest backup on or off.
+    """Switches the daily scan of a workload's newest backup on or off (VM, container or host).
     `platform_admin` only; audited."""
     group = db.get(BackupGroup, backup_group_id)
     if group is None:
         raise ResurgamApiError(code="not_found", message="Workload not found.", status_code=404)
-    if group.backup_type != "vm":
+    if group.backup_type not in ("vm", *yara_scans.APPLIANCE_BACKUP_TYPES):
         raise ResurgamApiError(
-            code="yara_unsupported_backup_type", message="Only VM workloads can be scanned.", status_code=400
+            code="yara_unsupported_backup_type",
+            message=f"Backups of type {group.backup_type} cannot be scanned.",
+            status_code=400,
         )
     row = db.get(YaraScanWorkload, group.id)
     if body.scheduled and row is None:
@@ -561,6 +565,7 @@ def _settings_out(db: Session) -> YaraSettingsOut:
         max_scan_hours=settings.max_scan_hours,
         full_rescan_days=settings.full_rescan_days,
         scan_cluster_problems=yara_scans.cluster_problems(cluster),
+        appliance_problems=yara_scans.appliance_problems(),
         forge_release=settings.forge_release,
         forge_checked_at=settings.forge_checked_at,
         forge_error=settings.forge_error,

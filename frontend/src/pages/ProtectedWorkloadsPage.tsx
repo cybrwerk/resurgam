@@ -295,17 +295,15 @@ export function ProtectedWorkloadsPage({ titleKey, backupType }: ProtectedWorklo
           >
             {t("changeRate.button")}
           </button>
-          {row.backup_type === "vm" && (
-            <button
-              type="button"
-              className={`button buttonGhost ${styles.compactButton}`}
-              title={t("yara.open")}
-              aria-label={t("yara.openFor", { workload: workloadLabel(row) })}
-              onClick={() => setMalwareGroup(row)}
-            >
-              {t("yara.button")}
-            </button>
-          )}
+          <button
+            type="button"
+            className={`button buttonGhost ${styles.compactButton}`}
+            title={t("yara.open")}
+            aria-label={t("yara.openFor", { workload: workloadLabel(row) })}
+            onClick={() => setMalwareGroup(row)}
+          >
+            {t("yara.button")}
+          </button>
           <button
             type="button"
             className={`button buttonGhost ${styles.compactButton}`}

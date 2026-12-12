@@ -25,7 +25,7 @@ from resurgam_api.models.datastore import Datastore
 from resurgam_api.models.inventory import BackupGroup, BackupSnapshot
 from resurgam_api.models.pbs import PbsInstance
 from resurgam_api.models.pve import PveCluster
-from resurgam_api.models.yara import YaraRuleset, YaraScan, YaraScanHit, YaraScanStatus
+from resurgam_api.models.yara import YaraRuleset, YaraScan, YaraScanStatus
 from resurgam_api.schemas.yara import (
     YaraAgentClaimOut,
     YaraAgentJobOut,
@@ -270,66 +270,7 @@ def report_yara_scan_result(
     scan = _scan_for_agent(db, scan_id, cluster)
     if scan.status != YaraScanStatus.RUNNING.value:
         raise ResurgamApiError(code="not_running", message="This scan is not running.", status_code=409)
-    now = datetime.now(UTC)
-    if body.status == "completed":
-        for name in (
-            "incremental",
-            "files_total",
-            "files_scanned",
-            "files_unchanged",
-            "files_too_large",
-            "files_unscannable",
-            "files_errors",
-            "bytes_scanned",
-            "time_limit_reached",
-        ):
-            setattr(scan, name, getattr(body, name))
-        scan.volumes = [
-            {
-                k: v.get(k)
-                for k in ("name", "archive", "partition", "fstype", "mounted", "reason", "detail", "size_bytes")
-            }
-            for v in body.volumes
-            if isinstance(v, dict)
-        ]
-        for missing in body.missing_disks:
-            if isinstance(missing, dict):
-                scan.volumes.append(
-                    {
-                        "name": None,
-                        "archive": missing.get("archive"),
-                        "mounted": False,
-                        "reason": "mount_failed",
-                        "detail": "The disk did not show up in the helper VM.",
-                    }
-                )
-        scan.error_samples = [str(line)[:300] for line in body.error_samples]
-        scan.complete = not (
-            body.time_limit_reached or (body.files_errors or 0) or (body.files_unscannable or 0) or body.hits_truncated
-        )
-        for hit in body.hits:
-            db.add(
-                YaraScanHit(
-                    scan_id=scan.id,
-                    path=hit.path,
-                    rule=hit.rule,
-                    namespace=hit.namespace,
-                    tags=hit.tags,
-                    description=hit.description,
-                    unchanged=hit.unchanged,
-                )
-            )
-        if body.hits_truncated:
-            scan.error = f"More than {len(body.hits)} hits; only the first {len(body.hits)} are listed."
-    scan.progress = {}
-    yara_scans.finish(scan, body.status, error=body.error, cleaned_up=body.cleaned_up, now=now)
-    yara_scans.record_audit(
-        db,
-        scan,
-        f"yara_scan_{body.status}",
-        actor_user_id=None,
-        detail={"hits": len(body.hits), "cleaned_up": body.cleaned_up} if body.status == "completed" else None,
-    )
+    yara_scans.apply_result(db, scan, body)
     db.commit()
 
 
