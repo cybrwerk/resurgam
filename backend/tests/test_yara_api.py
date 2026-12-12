@@ -478,15 +478,6 @@ def test_one_scan_at_a_time_and_the_sweep(client, platform_admin_headers, env, d
     assert client.get("/api/v1/zabbix/yara", headers=platform_admin_headers).json()["failed_scans_24h"] == 2
 
 
-def test_container_backups_are_refused(client, platform_admin_headers, env, db_session):
-    _ready(client, platform_admin_headers, env)
-    _, ct_snapshot = _group_and_snapshot(db_session, env["datastore_id"], backup_type="ct", backup_id="200")
-    response = client.post(
-        f"{BASE}/scans", headers=platform_admin_headers, json={"backup_snapshot_id": str(ct_snapshot)}
-    )
-    assert response.status_code == 400 and response.json()["code"] == "yara_unsupported_backup_type"
-
-
 def test_schedule_and_automatic_triggers(client, platform_admin_headers, env, db_session, monkeypatch):
     _ready(client, platform_admin_headers, env)
     now = datetime.now(UTC)

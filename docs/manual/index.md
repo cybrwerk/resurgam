@@ -544,32 +544,44 @@ API: `GET /change-anomalies`, `POST /change-anomalies/acceptances`, `PUT /change
 
 ### Malware scan (YARA)
 
-*Reporting → Malware Scan* checks VM backups for known malware with YARA rules (design: ADR 0036).
+*Reporting → Malware Scan* checks VM, container and host backups for known malware with YARA rules
+(design: ADR 0036).
 Use it to answer "is the backup I am about to restore clean?", above all after a change anomaly.
 
-**How a scan works.** The scan cluster's lab agent maps the backup's disks read-only, as for a Disk
+**How a VM backup is scanned.** The scan cluster's lab agent maps the backup's disks read-only, as for a Disk
 Mount, and attaches them to a fresh clone of the share helper template. Nothing else needs to be
 built. The helper VM gets **no network card**. It mounts every file system read-only, scans the files
 with YARA-X, writes the result to a small data disk and switches itself off. The agent reads the
 result and removes the VM and the mappings again. The lab node itself never opens the backup's file
 systems.
 
-**Only changed files.** After each scan the agent keeps a list of every file with its size and times
-(on the lab node, per workload). The next scan of that workload reads only files that are new or
+**How a container or host backup is scanned.** These backups are file archives (pxar), so no helper VM
+and no scan cluster are involved: the appliance's file-index worker reads the files with the Proxmox
+file-restore tools it already uses for file restores and checks them with the same YARA-X engine and
+rules. Nothing is restored as a folder tree and no file system is mounted; each file passes through a
+private temporary file and is deleted right after the check. When only a few files changed, each is
+read on its own; otherwise the archive is read once from start to end (about 45 MB/s in our tests),
+whichever is faster.
+
+**Only changed files.** After each scan RESURGAM keeps a list of every file with its size and times,
+per workload (VM backups: on the lab node; container and host backups: on the appliance). The next scan of that workload reads only files that are new or
 changed; unchanged files keep their earlier result, including earlier hits. Every file is read again
 when the rules change, when the last full scan is older than 30 days (a setting), or with "Full
 scan". A tool that fakes a file's size *and* all its times stays hidden until that next full scan.
+Container and host backups carry no change time (ctime), so there a faked size and modification time
+are enough to stay hidden until the next full scan.
 
 **Starting scans:**
 
-- by hand: the *Scan* button of a VM in the Backups pages, the change-anomaly page or the workload
+- by hand: the *Malware* button of a workload in the Backups pages, the change-anomaly page or the workload
   list here. Pick a backup; restore operators of the customer and platform admins can scan;
 - automatically after a change anomaly (on by default): the suspicious backup and the last one
   before it;
 - daily: tick *Daily scan* for a workload (platform admins); its newest backup is scanned once a
   day, inside the scan window (default 20:00–06:00).
 
-One scan runs at a time; the others wait in line.
+One VM scan runs at a time on the scan cluster and one container/host scan on the appliance; the
+others wait in line.
 
 **Results.** Each scan ends:
 
@@ -598,12 +610,13 @@ compile are refused with the compiler's message, and a failed weekly update keep
 
 **Setup** (platform admins, *Settings* on the page):
 
-- pick the scan cluster. It needs what Disk Mounts needs: a paired lab agent with a PBS token, a
+- for VM backups, pick the scan cluster. It needs what Disk Mounts needs: a paired lab agent with a PBS token, a
   snippet storage and the share helper template (*Recovery → Disk Mounts → Setup*);
 - size the helper VM (2 cores and 2 GiB by default);
-- set the time limits.
+- set the time limits (they apply to both kinds of scan).
 
-Stage 1 covers VM backups only. Container and host backups are file archives and come later.
+Container and host backups need no setup beyond the rules: the appliance's file-restore tools come
+with every update. The settings show a warning if they are missing.
 
 API: `GET/POST /yara/scans`, `GET /yara/scans/{id}`, `POST /yara/scans/{id}/cancel`,
 `POST /yara/hit-acceptances`, `GET /yara/workloads`, `PUT /yara/workloads/{id}/schedule`,

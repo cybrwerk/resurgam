@@ -71,6 +71,10 @@ class YaraScanOut(BaseModel):
         description="Why it ran: `manual`, `anomaly` (after a change anomaly) or `schedule` (daily scan)."
     )
     full_scan: bool = Field(description="Requested as a full scan.")
+    runner: Literal["lab_agent", "appliance"] = Field(
+        description="Where it runs: `lab_agent` (VM backups, an offline helper VM on the scan cluster) or "
+        "`appliance` (container and host backups, read with the Proxmox file-restore tools on the appliance)."
+    )
     status: ScanStatus = Field(description="Where the scan is.")
     verdict: Verdict | None = Field(
         description="For a completed scan: `hits` (at least one hit not accepted), `clean` (complete, no open hit) or "
@@ -176,6 +180,11 @@ class YaraSettingsOut(YaraSettingsBody):
     scan_cluster_problems: list[str] = Field(
         description="What the scan cluster still lacks (`scan_cluster_missing`, `agent_token_missing`, "
         "`agent_not_seen`, `snippet_storage_missing`, `helper_template_missing`, `cluster_disabled`)."
+    )
+    appliance_problems: list[str] = Field(
+        default_factory=list,
+        description="What the appliance lacks for scanning container and host backups, which run on the appliance "
+        "itself, not on the scan cluster (`pbs_client_missing`, `file_restore_missing`). Empty = ready.",
     )
     forge_release: str | None = Field(description="The YARA Forge release last loaded (`20261129`).")
     forge_checked_at: datetime | None = Field(description="When YARA Forge was last checked.")

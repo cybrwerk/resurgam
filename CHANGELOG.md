@@ -17,6 +17,12 @@ the signed update bundle, where the appliance's Updates page shows it before you
   appliance call into your management network. The generic webhook can sign its requests with HMAC-SHA256.
   The configuration export includes the channels without their targets; enter those again after an import.
   See ADR 0038.
+- **Malware scans of container and host backups.** The YARA scan now covers container (CT) and host
+  backups too, not just VMs. They are scanned on the appliance itself with the Proxmox file-restore tools,
+  so they need no scan cluster and no helper VM. Nothing is restored as a folder or mounted; each file is
+  checked and deleted again. As with VMs, only files changed since the last scan are read again, either
+  one by one or as a single pass through the archive, whichever is faster. Same triggers (by hand, after
+  a change anomaly, daily), same results, alarm and Zabbix items. See ADR 0036, stage 2.
 
 ## 0.3.5
 

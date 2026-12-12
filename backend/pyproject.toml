@@ -27,6 +27,9 @@ dependencies = [
     "jinja2>=3.1.6",
     "paramiko>=3.5",
     "segno>=1.6",
+    # YARA-X Python bindings, the same engine version as the `yr` binary in the image
+    # (ADR 0036): the file-index worker scans container and host backups with it.
+    "yara-x==1.25.0",
 ]
 
 [project.scripts]

@@ -2740,7 +2740,7 @@
   },
   "yara": {
     "title": "Malware Scan",
-    "intro": "YARA scans of VM backups for known malware. A disposable helper VM on the scan cluster opens the backup's disks read-only, without network, and checks the files against the rules. Only files changed since the last scan are read again. Use it to find a clean restore point after an incident.",
+    "intro": "YARA scans of backups for known malware. VM backups: a disposable helper VM on the scan cluster opens the backup's disks read-only, without network. Container and host backups: the appliance reads the files with the Proxmox file-restore tools, without restoring them. Only files changed since the last scan are read again. Use it to find a clean restore point after an incident.",
     "workloadsTitle": "Workloads",
     "scansTitle": "Recent scans",
     "noWorkloads": "No workload scanned yet",
@@ -2784,7 +2784,8 @@
       "listing": "Listing files",
       "scanning": "Scanning",
       "writing": "Writing the result",
-      "done": "Finishing"
+      "done": "Finishing",
+      "startingAppliance": "Starting on the appliance"
     },
     "progressScanning": "Scanning: {{done}} of {{total}} files",
     "badge": "Malware",
@@ -2838,7 +2839,7 @@
     "acceptedBy": "Accepted by {{who}} on {{when}}: {{reason}}",
     "errorSamples": "Error messages",
     "settingsTitle": "Settings",
-    "settingsIntro": "Scans run on one lab cluster: its lab agent, snippet storage and share helper template (the Disk Mounts setup). The helper VM gets no network.",
+    "settingsIntro": "VM backups are scanned on one lab cluster: its lab agent, snippet storage and share helper template (the Disk Mounts setup). The helper VM gets no network. Container and host backups are scanned on the appliance itself and need no scan cluster.",
     "clusterProblems": "The scan cluster is not ready: {{problems}}.",
     "problem": {
       "scan_cluster_missing": "no scan cluster picked",
@@ -2846,7 +2847,9 @@
       "agent_not_seen": "the lab agent has not checked in recently",
       "snippet_storage_missing": "no snippet storage",
       "helper_template_missing": "no share helper template (Disk Mounts setup)",
-      "cluster_disabled": "the cluster is disabled"
+      "cluster_disabled": "the cluster is disabled",
+      "pbs_client_missing": "proxmox-backup-client is missing on the appliance",
+      "file_restore_missing": "proxmox-file-restore is missing on the appliance"
     },
     "scanCluster": "Scan cluster",
     "noCluster": "None (scanning off)",
@@ -2882,7 +2885,9 @@
     "release": "release {{release}}",
     "remove": "Remove",
     "refreshForge": "Update now",
-    "upload": "Upload .yar file"
+    "upload": "Upload .yar file",
+    "applianceProblems": "Container and host backups cannot be scanned yet: {{problems}}. Apply the latest update; its host setup installs the Proxmox file-restore tools.",
+    "runnerAppliance": "Scanned on the appliance"
   },
   "tokenAutoExtend": {
     "title": "Token auto-extend",

@@ -871,6 +871,10 @@ def run_forever() -> None:
     )
 
     wait_for_database(session_factory, logger)
+    # YARA scans of container and host backups (ADR 0036, stage 2) run beside indexing.
+    from resurgam_api.yara.appliance_runner import start_thread as start_yara_thread
+
+    start_yara_thread(session_factory, settings)
     last_schedule_check = 0.0
     last_retention_check = 0.0
 

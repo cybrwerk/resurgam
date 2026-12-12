@@ -2888,6 +2888,8 @@ export interface YaraScanOut {
   snapshot_time: string;
   trigger: "manual" | "anomaly" | "schedule";
   full_scan: boolean;
+  /** `lab_agent`: VM backups in a helper VM; `appliance`: container/host backups on the appliance. */
+  runner: "lab_agent" | "appliance";
   status: YaraScanStatus;
   verdict: YaraVerdict | null;
   open_hits: number;
@@ -2958,6 +2960,8 @@ export interface YaraSettingsBody {
 
 export interface YaraSettingsOut extends YaraSettingsBody {
   scan_cluster_problems: string[];
+  /** What the appliance lacks for container/host scans; empty = ready. */
+  appliance_problems: string[];
   forge_release: string | null;
   forge_checked_at: string | null;
   forge_error: string | null;
