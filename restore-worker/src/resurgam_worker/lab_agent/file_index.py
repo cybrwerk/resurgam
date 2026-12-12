@@ -56,12 +56,17 @@ _WINDOWS_MANIFEST_PATH = "C:\\Windows\\Temp\\resurgam-index-manifest.txt"
 _LINUX_LOCK_PATH = "/tmp/resurgam-index.lock"
 _WINDOWS_LOCK_PATH = "C:\\Windows\\Temp\\resurgam-index.lock"
 
-# Rows per chunk file. Conservative by a wide margin against the one
-# ceiling actually measured live (44MB fails, a few hundred bytes
-# succeeds) -- a real path+metadata row is on the order of 100 bytes, so
-# 5000 rows is well under 1MB, independent of whichever exact threshold
-# PVE's undocumented timeout actually trips on.
-_CHUNK_ROWS = 5000
+# Bytes per chunk file. PVE's `agent/file-read` reads a file with
+# `guest-file-read` calls of up to 1 MiB each, and its QMP client gives
+# every one of those calls the default 5-second timeout (checked in PVE
+# 9.3's own `PVE/API2/Qemu/Agent.pm` and `PVE/QMPClient.pm`). A Windows
+# guest agent that has to push ~1 MB (1.3 MB as base64) over the virtio
+# serial port can miss that -- the unexplained "got timeout" on a sub-1MB
+# chunk in ADR 0021. Row-bounded chunks (5000 rows) reached ~1.1 MB with
+# long Windows paths; 256 KiB keeps each read at a quarter of that. Rows
+# are never split across chunks, so a chunk can exceed this only by one
+# row.
+_CHUNK_BYTES = 256 * 1024
 
 # PVE's own `ostype` vocabulary (confirmed against every value this
 # project's own reconstructed configs have used: win10/win11/l26/...)
@@ -226,23 +231,25 @@ def build_enumeration_command(
         script = (
             f"try {{ New-Item -ItemType Directory -Path {_powershell_single_quote(_WINDOWS_LOCK_PATH)} "
             "-ErrorAction Stop | Out-Null } catch { exit 0 }; "
-            f"$exclude = @({exclude_literal}); $since = {since_literal}; $chunkSize = {_CHUNK_ROWS}; "
+            f"$exclude = @({exclude_literal}); $since = {since_literal}; $chunkBytes = {_CHUNK_BYTES}; "
             f"$chunkPrefix = {chunk_prefix_literal}; "
-            "$chunkIndex = 0; $rowCount = 0; "
-            "$sw = New-Object System.IO.StreamWriter(($chunkPrefix + '0000'), $false, (New-Object System.Text.UTF8Encoding($false))); "
+            "$chunkIndex = 0; $byteCount = 0; $enc = New-Object System.Text.UTF8Encoding($false); "
+            "$sw = New-Object System.IO.StreamWriter(($chunkPrefix + '0000'), $false, $enc); "
             "function Test-Excluded($p) { foreach ($pat in $exclude) { if ($p -imatch $pat) { return $true } }; return $false }; "
             "function NextChunk { "
             "$script:sw.Close(); $script:chunkIndex++; "
-            "$script:sw = New-Object System.IO.StreamWriter(($chunkPrefix + ('{0:D4}' -f $script:chunkIndex)), $false, (New-Object System.Text.UTF8Encoding($false))); "
-            "$script:rowCount = 0 "
+            "$script:sw = New-Object System.IO.StreamWriter(($chunkPrefix + ('{0:D4}' -f $script:chunkIndex)), $false, $enc); "
+            "$script:byteCount = 0 "
             "}; "
             "function Emit($item) { "
-            "if ($script:rowCount -ge $chunkSize) { NextChunk }; "
             "$type = if ($item.PSIsContainer) { 'd' } else { 'f' }; "
             "$size = if ($item.PSIsContainer) { 0 } else { $item.Length }; "
             "$mtime = [int64](Get-Date $item.LastWriteTimeUtc -UFormat %s); "
-            "$script:sw.WriteLine(\"$type`t$size`t$mtime`t$($item.FullName -replace '\\\\','/')\"); "
-            "$script:rowCount++ "
+            "$line = \"$type`t$size`t$mtime`t$($item.FullName -replace '\\\\','/')\"; "
+            "$n = $enc.GetByteCount($line) + 2; "
+            "if ($script:byteCount -gt 0 -and ($script:byteCount + $n) -gt $chunkBytes) { NextChunk }; "
+            "$script:sw.WriteLine($line); "
+            "$script:byteCount += $n "
             "}; "
             "function Walk($dir) { "
             "Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue | ForEach-Object { "
@@ -269,7 +276,7 @@ def build_enumeration_command(
             f"mkdir {_LINUX_LOCK_PATH} 2>/dev/null || exit 0; "
             f"nice -n 19 ionice -c3 find / -xdev {prune_clause}{since_clause}"
             f"-printf '%y\\t%s\\t%T@\\t%p\\n' 2>/dev/null | "
-            f"split -d -a 4 -l {_CHUNK_ROWS} - {_LINUX_CHUNK_PREFIX}; "
+            f"split -d -a 4 -C {_CHUNK_BYTES} - {_LINUX_CHUNK_PREFIX}; "
             f"ls {_LINUX_CHUNK_PREFIX}* 2>/dev/null | wc -l > {_LINUX_MANIFEST_PATH}"
         )
         return ["/bin/sh", "-c", script]
