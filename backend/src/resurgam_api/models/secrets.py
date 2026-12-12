@@ -24,6 +24,7 @@ class SecretPurpose(str, Enum):
     SMTP_PASSWORD = "smtp_password"
     PBS_ENCRYPTION_KEY = "pbs_encryption_key"
     UPDATE_SOURCE_TOKEN = "update_source_token"
+    NOTIFICATION_CHANNEL = "notification_channel"
 
 
 class SecretReference(Base, UUIDPrimaryKeyMixin, CreatedAtMixin):
@@ -78,7 +79,7 @@ class SecretReference(Base, UUIDPrimaryKeyMixin, CreatedAtMixin):
     __table_args__ = (
         CheckConstraint(
             "purpose IN ('infra_credential', 'mfa_totp', 'oidc_client_secret', 'smtp_password', 'pbs_encryption_key', "
-            "'update_source_token')",
+            "'update_source_token', 'notification_channel')",
             name="ck_secret_references_purpose",
         ),
     )

@@ -10,6 +10,7 @@ import { PageHeader } from "../components/PageHeader";
 import { Panel } from "../components/Panel";
 import { QueryState } from "../components/QueryState";
 import { ConfigBackupPanel } from "../components/ConfigBackupPanel";
+import { NotificationChannelsPanel } from "../components/NotificationChannelsPanel";
 import { TabPanel, Tabs, useTabParam } from "../components/Tabs";
 import { UpdatesPanel } from "../components/UpdatesPanel";
 import styles from "./SystemSettingsPage.module.css";
@@ -350,7 +351,7 @@ function MailAdapterSection() {
  */
 export function SystemSettingsPage() {
   const { t } = useTranslation();
-  const [tab, setTab] = useTabParam(["branding", "reports", "mail", "updates", "backup"]);
+  const [tab, setTab] = useTabParam(["branding", "reports", "mail", "notifications", "updates", "backup"]);
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -434,6 +435,7 @@ export function SystemSettingsPage() {
           { id: "branding", label: t("systemSettings.brandingTitle") },
           { id: "reports", label: t("systemSettings.reportRetentionTitle") },
           { id: "mail", label: t("systemSettings.mailTitle") },
+          { id: "notifications", label: t("systemSettings.notificationsTab") },
           { id: "updates", label: t("systemSettings.updatesTab") },
           { id: "backup", label: t("systemSettings.backupTab") },
         ]}
@@ -622,6 +624,12 @@ export function SystemSettingsPage() {
       {tab === "mail" && (
         <TabPanel id="mail">
           <MailAdapterSection />
+        </TabPanel>
+      )}
+
+      {tab === "notifications" && (
+        <TabPanel id="notifications">
+          <NotificationChannelsPanel customerId={null} />
         </TabPanel>
       )}
 

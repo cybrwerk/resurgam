@@ -9,6 +9,11 @@ import {
   uploadRawWithProgress,
 } from "./client";
 import type {
+  ChannelTargetIn,
+  CreateNotificationChannelRequest,
+  NotificationChannelOut,
+  TestNotificationChannelResponse,
+  UpdateNotificationChannelRequest,
   S3EndpointLocationRequest,
   S3EndpointOut,
   EncryptionKeyImportOut,
@@ -1002,6 +1007,25 @@ export const alertMailerApi = {
     apiRequest<SendTestAlertResponse>(`/customers/${customerId}/alert-mailer/test`, {
       method: "POST",
       body: recipients ? { recipients } : {},
+    }),
+};
+
+/** Chat/webhook notification channels (ADR 0038). `customerId` null =
+ * platform channels (every alarm, platform admins only). */
+export const notificationChannelsApi = {
+  list: (customerId: string | null) =>
+    apiRequest<NotificationChannelOut[]>(
+      customerId ? `/notification-channels?customer_id=${customerId}` : "/notification-channels?platform=true",
+    ),
+  create: (body: CreateNotificationChannelRequest) =>
+    apiRequest<NotificationChannelOut>("/notification-channels", { method: "POST", body }),
+  update: (id: string, body: UpdateNotificationChannelRequest) =>
+    apiRequest<NotificationChannelOut>(`/notification-channels/${id}`, { method: "PUT", body }),
+  remove: (id: string) => apiRequest<void>(`/notification-channels/${id}`, { method: "DELETE" }),
+  sendTest: (id: string, target?: ChannelTargetIn) =>
+    apiRequest<TestNotificationChannelResponse>(`/notification-channels/${id}/test`, {
+      method: "POST",
+      body: target ? { target } : {},
     }),
 };
 

@@ -25,6 +25,7 @@ from resurgam_api.models.inventory import (
 )
 from resurgam_api.models.lab_setup import LabAgentSetupJob, LabNodePairing
 from resurgam_api.models.mfa import RecoveryCode, TotpCredential, WebauthnCredential
+from resurgam_api.models.notification_channel import NotificationChannel, NotificationChannelAlarmState
 from resurgam_api.models.pbs import ConnectionHealthStatus, PbsInstance, TlsTrustMode
 from resurgam_api.models.pve import LabUplinkIpAllocation, PveCluster, PveClusterPbsInstance
 from resurgam_api.models.restore import RestorePlan, RestorePlanNetworkMode, RestorePlanVmidIntent
@@ -76,6 +77,8 @@ __all__ = [
     "LabNodePairing",
     "LabUplinkIpAllocation",
     "LocalSecretValue",
+    "NotificationChannel",
+    "NotificationChannelAlarmState",
     "PbsInstance",
     "PbsS3Endpoint",
     "PricingPlan",

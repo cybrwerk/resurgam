@@ -32,6 +32,7 @@ Short how-tos for the running appliance. UI labels are quoted as the English UI 
 - [Configuration export: what is (not) in it](#configuration-export-what-is-not-in-it)
 - [Overdue backups on the Dashboard](#overdue-backups-on-the-dashboard)
 - [Alert mailer (per tenant)](#alert-mailer-per-tenant)
+- [Chat and webhook notifications](#chat-and-webhook-notifications)
 - [API documentation and the OpenAPI schema](#api-documentation-and-the-openapi-schema)
 
 ### Pairing a lab node
@@ -678,7 +679,7 @@ What gets mailed are the tenant's Dashboard alarms: a backup group whose **prote
 warning or critical (no policy assigned, no alarm -- unlike the Overdue Backups panel's fixed 48h/30d
 age rule), a datastore at 80% (warning) or 95% (critical) used, and the tenant's offsite copy gaps
 (see *3-2-1 gaps*; a workload without any sync job only when its policy requires Sync/DR). Alarms on datastores or groups
-that belong to no tenant are not mailed. The check runs every 5 minutes, right after the collector's
+that belong to no tenant are not mailed (a platform channel gets them, see *Chat and webhook notifications*). The check runs every 5 minutes, right after the collector's
 sync, and sends **one summary mail per tenant per change** -- new alarms, alarms escalated to critical,
 resolved alarms and due reminders, with the still-open ones listed below -- never one mail per alarm or
 per check. Each alarm is mailed once; it comes again only when it escalates, a reminder is due, or it
@@ -692,6 +693,51 @@ what was sent, so switching it back on reports every alarm that is open at that 
 Who can change it: a platform admin, or the tenant's own customer admin. API:
 `GET`/`PUT /api/v1/customers/{id}/alert-mailer`, `POST /api/v1/customers/{id}/alert-mailer/test`.
 The configuration export includes these settings.
+
+### Chat and webhook notifications
+
+Sends the same alarm summaries as the alert mailer to a chat or push service (ADR 0038). Two places:
+
+- **Per tenant**: Administration → Tenants → a tenant → "Chat and webhook notifications". The tenant's
+  alarms, like the alert mailer.
+- **Platform**: System Settings → Notifications. Every alarm -- all tenants' plus those without a tenant
+  (guests no backup job covers, unassigned datastores, Instant Recovery problems). Platform admins only.
+
+"Add channel", then pick the type:
+
+| Type | What to enter |
+|---|---|
+| Microsoft Teams | In Teams: the channel → *Workflows* → "Post to a channel when a webhook request is received"; paste the URL the workflow shows. (The old Office 365 connector URLs are retired by Microsoft and not supported.) |
+| Slack | An incoming-webhook URL (`https://hooks.slack.com/services/…`). |
+| ntfy | Server URL (empty = `https://ntfy.sh`), topic, optional access token. On a public server anyone who knows the topic can read it -- use a hard-to-guess topic or a token. Critical alarms arrive with priority 5 (urgent). |
+| Gotify | Server URL and an application token. |
+| Webhook (JSON) | Any URL that accepts a JSON `POST`. Optional signing secret (16+ characters): requests then carry `X-Resurgam-Timestamp` and `X-Resurgam-Signature: sha256=<hex>`, an HMAC-SHA256 over `<timestamp>.<raw body>` -- recompute it on the receiver and compare. The document (`schema_version` 1) has `event` (`alarms`/`test`), `scope`, `customer`, `level`, `title`, `text`, `counts` and `alarms.new/escalated/still_open/resolved` with the full alarm objects as in `GET /api/v1/alarms`. |
+
+Then the same options as the mailer: alarms to send (warnings and critical, or critical only), send when
+resolved, reminder interval. **Send test** posts a real message marked as a test, listing the alarms open
+now; in the edit dialog, "Test entered settings" tries new target values before you save them.
+
+The URL, topic and tokens are stored encrypted and never shown again -- the list shows only scheme and host.
+Editing a channel with the target fields left empty keeps the stored target; entering new values replaces it.
+
+**Delivery**: checked every 5 minutes, right after the mailer. Each channel keeps its own record of what it
+sent, so a failing channel never holds back the mail or another channel. When the target refuses or doesn't
+answer, nothing is marked as sent, the channel shows "Failing" with the target's answer (e.g. `HTTP 404:
+no_service`), and it is retried after 15 minutes. Redirects are not followed -- use the final URL. Switching
+a channel off forgets what it sent.
+
+**Who can change what**: platform admins manage all channels and may use any address, including a
+self-hosted ntfy or Gotify on the internal network. A tenant's customer admin manages that tenant's channels,
+but only to **public HTTPS addresses**: RESURGAM resolves the host at every connection and refuses private,
+loopback and link-local addresses, so a tenant can't make the appliance call into your management network.
+The list marks such channels "public only"; when a platform admin enters the target again, the restriction is
+lifted. Viewers of the tenant see the channels but can't change or test them. TLS certificates are always
+verified (self-signed certificates on a self-hosted target are not supported yet).
+
+The configuration export contains the channels without their targets; after an import each channel is listed
+under "to re-enter" and reports "target settings are missing" until its target is entered again. API:
+`GET`/`POST /api/v1/notification-channels`, `GET`/`PUT`/`DELETE /api/v1/notification-channels/{id}`,
+`POST /api/v1/notification-channels/{id}/test` -- fields documented in `/docs`.
 
 ### API documentation and the OpenAPI schema
 

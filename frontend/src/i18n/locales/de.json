@@ -1038,7 +1038,8 @@
     "removeLogo": "Eigenes Logo entfernen",
     "appName": "App-Titel",
     "appNameDefault": "RESURGAM (Standard)",
-    "appNameHint": "Wird anstelle von 'RESURGAM' im Browser-Tab, in der oberen Leiste, auf der Anmeldeseite und in der Fusszeile der PDF-Berichte angezeigt. Leer lassen für den Standard."
+    "appNameHint": "Wird anstelle von 'RESURGAM' im Browser-Tab, in der oberen Leiste, auf der Anmeldeseite und in der Fusszeile der PDF-Berichte angezeigt. Leer lassen für den Standard.",
+    "notificationsTab": "Benachrichtigungen"
   },
   "auditLog": {
     "title": "Audit-Protokoll",
@@ -2129,6 +2130,7 @@
       "datastore_assignments": "Datastore-Zuordnungen",
       "protection_policies": "Schutzrichtlinien",
       "pricing_plans": "Preispläne",
+      "notification_channels": "Benachrichtigungskanäle",
       "users": "Benutzer & Rollen",
       "backup_group_settings": "Einstellungen der Backup-Gruppen",
       "application_groups": "Anwendungsgruppen"
@@ -2146,7 +2148,8 @@
         "lab_agent_token": "Lab-Agent-Token",
         "user_password": "Benutzerpasswort",
         "branding_logo": "Logo",
-        "update_source_token": "Zugriffstoken der Update-Quelle"
+        "update_source_token": "Zugriffstoken der Update-Quelle",
+        "notification_channel_target": "Ziel des Benachrichtigungskanals"
       }
     }
   },
@@ -2904,5 +2907,56 @@
       "not_found": "Das vorherige Template (VMID {{vmid}}) existiert nicht mehr im Cluster.",
       "failed": "Das vorherige Template (VMID {{vmid}}) konnte nicht entfernt werden: {{detail}}. Entfernen Sie es in Proxmox VE, falls Sie es nicht mehr brauchen."
     }
+  },
+  "notificationChannels": {
+    "title": "Chat- und Webhook-Benachrichtigungen",
+    "platformTitle": "Plattform-Benachrichtigungskanäle",
+    "intro": "Sendet die Alarme dieses Mandanten an Microsoft Teams, Slack, ntfy, Gotify oder einen beliebigen Webhook – dieselben Zusammenfassungen wie der Alarm-Mailer: eine Nachricht pro Änderung (neu, eskaliert, behoben, optionale Erinnerungen), nie eine pro Alarm.",
+    "platformIntro": "Plattform-Kanäle erhalten jeden Alarm: die Alarme aller Mandanten und die ohne Mandant (Gäste ohne Backup-Job, nicht zugewiesene Datastores, Instant-Recovery-Probleme). Nur Plattform-Admins sehen und verwalten sie.",
+    "add": "Kanal hinzufügen",
+    "addTitle": "Benachrichtigungskanal hinzufügen",
+    "editTitle": "Benachrichtigungskanal bearbeiten",
+    "empty": "Noch keine Kanäle.",
+    "name": "Name",
+    "namePlaceholder": "z. B. Ops-Teams-Kanal",
+    "kind": "Typ",
+    "kind_teams": "Microsoft Teams",
+    "kind_slack": "Slack",
+    "kind_ntfy": "ntfy",
+    "kind_gotify": "Gotify",
+    "kind_webhook": "Webhook (JSON)",
+    "kindHint_teams": "In Teams: Kanal → Workflows → «Bei Empfang einer Webhook-Anforderung in einem Kanal posten», dann die URL einfügen, die der Workflow anzeigt.",
+    "kindHint_slack": "Eine Slack-Incoming-Webhook-URL (Slack-App → Incoming Webhooks).",
+    "kindHint_ntfy": "Veröffentlicht in ein Topic auf ntfy.sh oder einem eigenen ntfy-Server.",
+    "kindHint_gotify": "Sendet an einen Gotify-Server mit einem Application-Token.",
+    "kindHint_webhook": "Sendet das RESURGAM-Alarmdokument als JSON per POST an eine beliebige URL; optional mit HMAC-SHA256 signiert.",
+    "target": "Ziel",
+    "url": "Webhook-URL",
+    "urlSecretHint": "Bei Teams und Slack ist die URL selbst die Zugangsberechtigung. Sie wird verschlüsselt gespeichert und nie wieder angezeigt.",
+    "signingSecret": "Signatur-Secret (optional)",
+    "signingSecretHint": "Mindestens 16 Zeichen. Anfragen enthalten dann X-Resurgam-Timestamp und X-Resurgam-Signature (sha256-HMAC über «timestamp.body»).",
+    "serverUrl": "Server-URL",
+    "topic": "Topic",
+    "topicHint": "Auf einem öffentlichen Server kann jeder mitlesen, der das Topic kennt: schwer zu erratenden Namen oder ein Access-Token verwenden.",
+    "ntfyToken": "Access-Token (optional)",
+    "gotifyToken": "Application-Token",
+    "targetKeepHint": "Zielfelder leer lassen, um das gespeicherte Ziel zu behalten. Neue Werte ersetzen es vollständig.",
+    "publicOnly": "nur öffentlich",
+    "publicOnlyHint": "Kanäle, die ein Mandanten-Admin einrichtet, erreichen nur öffentliche HTTPS-Adressen. Kanäle zu internen Systemen richtet ein Plattform-Admin ein.",
+    "minSeverity": "Zu sendende Alarme",
+    "notifyResolved": "Senden, wenn ein Alarm behoben ist",
+    "enabled": "Benachrichtigungen senden",
+    "statusFailing": "Fehlerhaft",
+    "openAlarms": "Offene Alarme",
+    "openAlarmsValue": "{{open}} offen, {{notified}} gesendet",
+    "lastSent": "Zuletzt gesendet",
+    "lastError": "{{name}}: letzte Zustellung fehlgeschlagen: {{error}} RESURGAM versucht es automatisch erneut.",
+    "sendTest": "Test senden",
+    "testEntered": "Eingegebene Werte testen",
+    "testSent": "Testnachricht zugestellt.",
+    "testFailed": "Testnachricht konnte nicht zugestellt werden: {{error}}",
+    "saved": "Kanal gespeichert.",
+    "deleteTitle": "Benachrichtigungskanal löschen",
+    "deleteBody": "«{{name}}» löschen? Das gespeicherte Ziel wird ebenfalls gelöscht; Alarme werden nicht mehr dorthin gesendet."
   }
 }
