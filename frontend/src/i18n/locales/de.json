@@ -2740,7 +2740,7 @@
   },
   "yara": {
     "title": "Malware-Scan",
-    "intro": "YARA-Scans von VM-Backups auf bekannte Malware. Eine Wegwerf-Hilfs-VM auf dem Scan-Cluster öffnet die Disks des Backups nur lesend und ohne Netzwerk und prüft die Dateien gegen die Regeln. Erneut gelesen werden nur Dateien, die sich seit dem letzten Scan geändert haben. So findest du nach einem Vorfall einen sauberen Wiederherstellungspunkt.",
+    "intro": "YARA-Scans von Backups auf bekannte Malware. VM-Backups: Eine Wegwerf-Hilfs-VM auf dem Scan-Cluster öffnet die Disks des Backups nur lesend und ohne Netzwerk. Container- und Host-Backups: Die Appliance liest die Dateien mit den Proxmox-File-Restore-Werkzeugen, ohne sie wiederherzustellen. Erneut gelesen werden nur Dateien, die sich seit dem letzten Scan geändert haben. So findest du nach einem Vorfall einen sauberen Wiederherstellungspunkt.",
     "workloadsTitle": "Workloads",
     "scansTitle": "Letzte Scans",
     "noWorkloads": "Noch kein Workload gescannt",
@@ -2784,7 +2784,8 @@
       "listing": "Dateien werden aufgelistet",
       "scanning": "Scannt",
       "writing": "Ergebnis wird geschrieben",
-      "done": "Wird abgeschlossen"
+      "done": "Wird abgeschlossen",
+      "startingAppliance": "Start auf der Appliance"
     },
     "progressScanning": "Scannt: {{done}} von {{total}} Dateien",
     "badge": "Malware",
@@ -2838,7 +2839,7 @@
     "acceptedBy": "Akzeptiert von {{who}} am {{when}}: {{reason}}",
     "errorSamples": "Fehlermeldungen",
     "settingsTitle": "Einstellungen",
-    "settingsIntro": "Scans laufen auf einem Lab-Cluster: dessen Lab-Agent, Snippet-Storage und Share-Helper-Template (das Disk-Mounts-Setup). Die Hilfs-VM erhält kein Netzwerk.",
+    "settingsIntro": "VM-Backups werden auf einem Lab-Cluster gescannt: dessen Lab-Agent, Snippet-Storage und Share-Helper-Template (das Disk-Mounts-Setup). Die Hilfs-VM erhält kein Netzwerk. Container- und Host-Backups scannt die Appliance selbst; dafür braucht es keinen Scan-Cluster.",
     "clusterProblems": "Der Scan-Cluster ist nicht bereit: {{problems}}.",
     "problem": {
       "scan_cluster_missing": "kein Scan-Cluster gewählt",
@@ -2846,7 +2847,9 @@
       "agent_not_seen": "der Lab-Agent hat sich länger nicht gemeldet",
       "snippet_storage_missing": "kein Snippet-Storage",
       "helper_template_missing": "kein Share-Helper-Template (Disk-Mounts-Setup)",
-      "cluster_disabled": "der Cluster ist deaktiviert"
+      "cluster_disabled": "der Cluster ist deaktiviert",
+      "pbs_client_missing": "proxmox-backup-client fehlt auf der Appliance",
+      "file_restore_missing": "proxmox-file-restore fehlt auf der Appliance"
     },
     "scanCluster": "Scan-Cluster",
     "noCluster": "Keiner (Scannen aus)",
@@ -2882,7 +2885,9 @@
     "release": "Release {{release}}",
     "remove": "Entfernen",
     "refreshForge": "Jetzt aktualisieren",
-    "upload": ".yar-Datei hochladen"
+    "upload": ".yar-Datei hochladen",
+    "applianceProblems": "Container- und Host-Backups können noch nicht gescannt werden: {{problems}}. Spiele das neueste Update ein; dessen Host-Setup installiert die Proxmox-File-Restore-Werkzeuge.",
+    "runnerAppliance": "Auf der Appliance gescannt"
   },
   "tokenAutoExtend": {
     "title": "Token automatisch verlängern",

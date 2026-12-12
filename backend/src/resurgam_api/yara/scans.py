@@ -22,6 +22,7 @@ from resurgam_api.models.yara import (
     YaraRuleset,
     YaraScan,
     YaraScanHit,
+    YaraScanRunner,
     YaraScanStatus,
     YaraScanWorkload,
     YaraSettings,
@@ -77,6 +78,35 @@ def scan_cluster(db: Session, settings: YaraSettings) -> PveCluster | None:
     return db.get(PveCluster, settings.scan_cluster_id) if settings.scan_cluster_id else None
 
 
+# Container and host backups are scanned on the appliance (stage 2) with these tools.
+APPLIANCE_BACKUP_TYPES = frozenset({"ct", "host"})
+
+
+def appliance_problems() -> list[str]:
+    """What the appliance lacks for scanning container and host backups: the PBS client (file
+    list) and proxmox-file-restore (file contents), as the host probe reports them."""
+    from pathlib import Path
+
+    from resurgam_worker.capability import checks as wchecks
+
+    from resurgam_api.config import get_settings as get_app_settings
+    from resurgam_api.filerestore.capability import check_capability
+
+    configured = get_app_settings().host_capabilities_file
+    report = check_capability(Path(configured) if configured else None)
+    status = {c.name: c.status for c in report.checks}
+    problems = []
+    if status.get(wchecks.CHECK_PBS_CLIENT) != "ok":
+        problems.append("pbs_client_missing")
+    if status.get(wchecks.CHECK_FILE_RESTORE) != "ok":
+        problems.append("file_restore_missing")
+    return problems
+
+
+def runner_for(backup_type: str) -> str:
+    return YaraScanRunner.APPLIANCE.value if backup_type in APPLIANCE_BACKUP_TYPES else YaraScanRunner.LAB_AGENT.value
+
+
 # --- queueing -------------------------------------------------------------------
 
 
@@ -99,25 +129,32 @@ def queue_scan(
     full_scan: bool = False,
     now: datetime | None = None,
 ) -> YaraScan:
-    """Queues a scan of one VM backup on the configured scan cluster. Raises
-    ScanError when scanning is not set up, the backup is no VM backup, or a scan
-    of it is already queued or running."""
+    """Queues a scan of one backup: a VM backup on the configured scan cluster, a container or
+    host backup on the appliance. Raises ScanError when that runner is not ready, there are no
+    rules, or a scan of the backup is already queued or running."""
     now = now or datetime.now(UTC)
-    if group.backup_type != "vm":
-        raise ScanError(
-            "yara_unsupported_backup_type",
-            "Malware scans need a VM backup (disk images). Container and host backups are not scanned yet.",
-            400,
-        )
-    settings = get_settings(db)
-    cluster = scan_cluster(db, settings)
-    problems = [p for p in cluster_problems(cluster, now=now) if p != "agent_not_seen"]
-    if problems:
-        raise ScanError(
-            "yara_not_configured",
-            "Malware scanning is not set up (" + ", ".join(problems) + "). A platform admin picks a scan cluster "
-            "that is ready for Disk Mounts under Reporting -> Malware scan.",
-        )
+    runner = runner_for(group.backup_type)
+    cluster = None
+    if runner == YaraScanRunner.APPLIANCE.value:
+        problems = appliance_problems()
+        if problems:
+            raise ScanError(
+                "yara_not_configured",
+                "Container and host backups are scanned on the appliance, which lacks the Proxmox file-restore "
+                "tools (" + ", ".join(problems) + "). Apply the latest update; its host setup installs them.",
+            )
+    elif group.backup_type != "vm":
+        raise ScanError("yara_unsupported_backup_type", f"Backups of type {group.backup_type} cannot be scanned.", 400)
+    else:
+        settings = get_settings(db)
+        cluster = scan_cluster(db, settings)
+        problems = [p for p in cluster_problems(cluster, now=now) if p != "agent_not_seen"]
+        if problems:
+            raise ScanError(
+                "yara_not_configured",
+                "Malware scanning of VM backups is not set up (" + ", ".join(problems) + "). A platform admin "
+                "picks a scan cluster that is ready for Disk Mounts under Reporting -> Malware scan.",
+            )
     ruleset = active_ruleset(db)
     if ruleset is None or not ruleset.sources:
         raise ScanError(
@@ -130,8 +167,9 @@ def queue_scan(
         backup_group_id=group.id,
         backup_snapshot_id=snapshot.id,
         snapshot_time=snapshot.snapshot_time,
-        pve_cluster_id=cluster.id,
-        target_node=cluster.lab_agent_node,
+        runner=runner,
+        pve_cluster_id=cluster.id if cluster else None,
+        target_node=cluster.lab_agent_node if cluster else None,
         ruleset_id=ruleset.id,
         trigger=trigger,
         full_scan=full_scan,
@@ -331,11 +369,14 @@ def auto_queue(db: Session, *, now: datetime | None = None, local_hour: int | No
     settings = get_settings(db)
     cluster = scan_cluster(db, settings)
     ruleset = active_ruleset(db)
-    if (
-        ruleset is None
-        or not ruleset.sources
-        or [p for p in cluster_problems(cluster, now=now) if p != "agent_not_seen"]
-    ):
+    if ruleset is None or not ruleset.sources:
+        return []
+    types = set()
+    if not [p for p in cluster_problems(cluster, now=now) if p != "agent_not_seen"]:
+        types.add("vm")
+    if not appliance_problems():
+        types |= APPLIANCE_BACKUP_TYPES
+    if not types:
         return []
     queued: list[YaraScan] = []
 
@@ -347,7 +388,12 @@ def auto_queue(db: Session, *, now: datetime | None = None, local_hour: int | No
         queued.append(scan)
 
     if settings.scan_on_anomaly:
-        groups = db.query(BackupGroup).filter_by(superseded_at=None, removed_from_pbs_at=None, backup_type="vm").all()
+        groups = (
+            db.query(BackupGroup)
+            .filter_by(superseded_at=None, removed_from_pbs_at=None)
+            .filter(BackupGroup.backup_type.in_(sorted(types)))
+            .all()
+        )
         for anomaly in compute_anomalies(db, groups, now).values():
             if not anomaly.open:
                 continue
@@ -362,7 +408,7 @@ def auto_queue(db: Session, *, now: datetime | None = None, local_hour: int | No
     if in_window(settings, local_hour):
         for row in db.query(YaraScanWorkload).all():
             group = db.get(BackupGroup, row.backup_group_id)
-            if group is None or group.superseded_at or group.removed_from_pbs_at or group.backup_type != "vm":
+            if group is None or group.superseded_at or group.removed_from_pbs_at or group.backup_type not in types:
                 continue
             recent = (
                 db.query(YaraScan.id)
@@ -414,6 +460,71 @@ def finish(
         scan.teardown_state = "done"
 
 
+def apply_result(db: Session, scan: YaraScan, body, *, now: datetime | None = None) -> None:
+    """Ends a running scan with a result (`schemas.yara.YaraAgentResultRequest`): the lab
+    agent's report and the appliance runner's go through here alike."""
+    now = now or datetime.now(UTC)
+    if body.status == "completed":
+        for name in (
+            "incremental",
+            "files_total",
+            "files_scanned",
+            "files_unchanged",
+            "files_too_large",
+            "files_unscannable",
+            "files_errors",
+            "bytes_scanned",
+            "time_limit_reached",
+        ):
+            setattr(scan, name, getattr(body, name))
+        scan.volumes = [
+            {
+                k: v.get(k)
+                for k in ("name", "archive", "partition", "fstype", "mounted", "reason", "detail", "size_bytes")
+            }
+            for v in body.volumes
+            if isinstance(v, dict)
+        ]
+        for missing in body.missing_disks:
+            if isinstance(missing, dict):
+                scan.volumes.append(
+                    {
+                        "name": None,
+                        "archive": missing.get("archive"),
+                        "mounted": False,
+                        "reason": "mount_failed",
+                        "detail": "The disk did not show up in the helper VM.",
+                    }
+                )
+        scan.error_samples = [str(line)[:300] for line in body.error_samples]
+        scan.complete = not (
+            body.time_limit_reached or (body.files_errors or 0) or (body.files_unscannable or 0) or body.hits_truncated
+        )
+        for hit in body.hits:
+            db.add(
+                YaraScanHit(
+                    scan_id=scan.id,
+                    path=hit.path,
+                    rule=hit.rule,
+                    namespace=hit.namespace,
+                    tags=hit.tags,
+                    description=hit.description,
+                    unchanged=hit.unchanged,
+                )
+            )
+        if body.hits_truncated:
+            scan.error = f"More than {len(body.hits)} hits; only the first {len(body.hits)} are listed."
+    scan.progress = {}
+    finish(scan, body.status, error=body.error, cleaned_up=body.cleaned_up, now=now)
+    record_audit(
+        db,
+        scan,
+        f"yara_scan_{body.status}",
+        actor_user_id=None,
+        detail={"hits": len(body.hits), "cleaned_up": body.cleaned_up} if body.status == "completed" else None,
+    )
+
+
 def teardown_failed(scan: YaraScan, error: str, *, now: datetime | None = None) -> bool:
     """Records a failed teardown; True when RESURGAM gives up (manual cleanup)."""
     now = now or datetime.now(UTC)
@@ -445,7 +556,11 @@ def sweep(db: Session, *, now: datetime | None = None) -> list[tuple[uuid.UUID, 
                 finish(
                     scan,
                     YaraScanStatus.FAILED.value,
-                    error="The lab agent stopped reporting progress (agent restarted or the node is unreachable).",
+                    error=(
+                        "The file-index worker stopped reporting progress."
+                        if scan.runner == YaraScanRunner.APPLIANCE.value
+                        else "The lab agent stopped reporting progress (agent restarted or the node is unreachable)."
+                    ),
                     cleaned_up=False,
                     now=now,
                 )
@@ -455,7 +570,11 @@ def sweep(db: Session, *, now: datetime | None = None) -> list[tuple[uuid.UUID, 
             finish(
                 scan,
                 YaraScanStatus.FAILED.value,
-                error="No lab agent picked up this scan within 7 days.",
+                error=(
+                    "The appliance's file-index worker did not pick up this scan within 7 days."
+                    if scan.runner == YaraScanRunner.APPLIANCE.value
+                    else "No lab agent picked up this scan within 7 days."
+                ),
                 now=now,
             )
             record_audit(db, scan, "yara_scan_failed", actor_user_id=None, detail={"reason": "not_claimed"})

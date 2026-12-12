@@ -46,7 +46,9 @@ export function progressText(scan: YaraScanOut, t: TFunction): string {
   if (p.phase === "scanning" && p.files_to_scan) {
     return t("yara.progressScanning", { done: count(p.files_done), total: count(p.files_to_scan) });
   }
-  return p.phase ? t(`yara.phase.${p.phase}`, { defaultValue: p.phase }) : t("yara.phase.starting");
+  const phase = p.phase ?? "starting";
+  if (phase === "starting" && scan.runner === "appliance") return t("yara.phase.startingAppliance");
+  return t(`yara.phase.${phase}`, { defaultValue: phase });
 }
 
 function AcceptHitDialog({ hit, onClose }: { hit: YaraHitOut; onClose: () => void }) {

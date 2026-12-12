@@ -1,4 +1,5 @@
-"""YARA malware scan of VM backups (ADR 0036)."""
+"""YARA malware scan of backups (ADR 0036): VM backups on a lab agent, container and host
+backups on the appliance."""
 
 import uuid
 from datetime import datetime
@@ -33,6 +34,13 @@ class YaraScanStatus(str, Enum):
 FINISHED_SCAN_STATUSES = frozenset(
     {YaraScanStatus.COMPLETED.value, YaraScanStatus.FAILED.value, YaraScanStatus.CANCELLED.value}
 )
+
+
+class YaraScanRunner(str, Enum):
+    # VM backups: the paired lab agent's offline helper VM (ADR 0036 §1).
+    LAB_AGENT = "lab_agent"
+    # Container and host backups: the appliance's file-index worker (ADR 0036, stage 2).
+    APPLIANCE = "appliance"
 
 
 class YaraSettings(Base):
@@ -113,6 +121,8 @@ class YaraScan(Base, UUIDPrimaryKeyMixin, CreatedAtMixin):
             "status IN ('queued', 'running', 'completed', 'failed', 'cancelled')", name="ck_yara_scans_status"
         ),
         CheckConstraint("trigger IN ('manual', 'anomaly', 'schedule')", name="ck_yara_scans_trigger"),
+        CheckConstraint("runner IN ('lab_agent', 'appliance')", name="ck_yara_scans_runner"),
+        CheckConstraint("runner <> 'lab_agent' OR pve_cluster_id IS NOT NULL", name="ck_yara_scans_runner_cluster"),
         CheckConstraint(
             "teardown_state IS NULL OR teardown_state IN ('pending', 'done')", name="ck_yara_scans_teardown_state"
         ),
@@ -125,8 +135,12 @@ class YaraScan(Base, UUIDPrimaryKeyMixin, CreatedAtMixin):
         UUID(as_uuid=True), ForeignKey("backup_snapshots.id", ondelete="CASCADE"), nullable=False
     )
     snapshot_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    pve_cluster_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("pve_clusters.id", ondelete="CASCADE"), nullable=False
+    # Who runs the scan; lab-agent scans also name their cluster.
+    runner: Mapped[str] = mapped_column(
+        String(20), nullable=False, default=YaraScanRunner.LAB_AGENT.value, server_default="lab_agent"
+    )
+    pve_cluster_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("pve_clusters.id", ondelete="CASCADE"), nullable=True
     )
     target_node: Mapped[str | None] = mapped_column(String(63), nullable=True)
     ruleset_id: Mapped[uuid.UUID] = mapped_column(

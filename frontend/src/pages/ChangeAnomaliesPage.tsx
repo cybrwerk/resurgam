@@ -278,16 +278,14 @@ export function ChangeAnomaliesPage() {
           <button type="button" className="button buttonGhost" onClick={() => setChart(a)}>
             {t("changeRate.button")}
           </button>
-          {a.backup_type === "vm" && (
-            <button
-              type="button"
-              className="button buttonGhost"
-              aria-label={t("yara.openFor", { workload: a.workload_label })}
-              onClick={() => setMalware(a)}
-            >
-              {t("yara.button")}
-            </button>
-          )}
+          <button
+            type="button"
+            className="button buttonGhost"
+            aria-label={t("yara.openFor", { workload: a.workload_label })}
+            onClick={() => setMalware(a)}
+          >
+            {t("yara.button")}
+          </button>
         </>
       ),
     },
