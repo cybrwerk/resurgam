@@ -21,6 +21,7 @@ import { DataTable, type DataTableColumn } from "../components/DataTable";
 import { InlineAlert } from "../components/InlineAlert";
 import { AlertMailerPanel } from "../components/AlertMailerPanel";
 import { Modal } from "../components/Modal";
+import { NotificationChannelsPanel } from "../components/NotificationChannelsPanel";
 import { PageHeader } from "../components/PageHeader";
 import { Panel } from "../components/Panel";
 import { QueryState } from "../components/QueryState";
@@ -923,6 +924,8 @@ function CustomerDetailModal({ customer, onClose }: { customer: CustomerOut; onC
           <NotificationSettingsSection customerId={customer.id} />
 
           <AlertMailerPanel customerId={customer.id} />
+
+          <NotificationChannelsPanel customerId={customer.id} />
         </div>
 
         <div className={`formActions ${styles.modalFooter}`}>

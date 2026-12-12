@@ -4,6 +4,20 @@ Release notes for RESURGAM appliance releases. One `## <version>` section per re
 first -- `appliance/release/build-bundle.sh` copies the section for the version in `VERSION` into
 the signed update bundle, where the appliance's Updates page shows it before you apply it.
 
+## Unreleased
+
+- **Chat and webhook notifications.** Alarms can now go to Microsoft Teams (Workflows webhook), Slack,
+  ntfy, Gotify or any webhook, next to the alert mail: the same summaries, one message per change (new,
+  escalated, resolved, optional reminders), never one per alarm. Channels belong to a tenant (Tenants →
+  a tenant → "Chat and webhook notifications") or to the platform (System Settings → Notifications); a
+  platform channel gets every alarm, including those without a tenant, such as guests no backup job
+  covers. Every channel has a "Send test" button. Webhook URLs, topics and tokens are stored encrypted and
+  never shown again. Tenant admins can set up channels for their own tenant, but only to public HTTPS
+  addresses -- checked against the resolved address on every connection, so a tenant can't make the
+  appliance call into your management network. The generic webhook can sign its requests with HMAC-SHA256.
+  The configuration export includes the channels without their targets; enter those again after an import.
+  See ADR 0038.
+
 ## 0.3.5
 
 Follow-ups to 0.3.4: PBS task warnings, more in the Recovery Evidence report, a 3-2-1 fix found in a

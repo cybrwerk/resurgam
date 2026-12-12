@@ -2049,6 +2049,62 @@ export interface UpdateNotificationSettingsRequest {
 
 export type AlarmMinSeverity = "warning" | "critical";
 
+export type NotificationChannelKind = "webhook" | "teams" | "slack" | "ntfy" | "gotify";
+
+export interface ChannelTargetIn {
+  url?: string | null;
+  signing_secret?: string | null;
+  server_url?: string | null;
+  topic?: string | null;
+  token?: string | null;
+}
+
+export interface NotificationChannelOut {
+  id: string;
+  customer_id: string | null;
+  customer_name: string | null;
+  name: string;
+  kind: NotificationChannelKind;
+  enabled: boolean;
+  target_display: string;
+  has_target: boolean;
+  url_policy: "any" | "public_only";
+  min_severity: AlarmMinSeverity;
+  notify_resolved: boolean;
+  reminder_hours: number | null;
+  open_alarm_count: number;
+  notified_alarm_count: number;
+  last_attempt_at: string | null;
+  last_sent_at: string | null;
+  last_error: string | null;
+  created_at: string;
+}
+
+export interface CreateNotificationChannelRequest {
+  customer_id: string | null;
+  name: string;
+  kind: NotificationChannelKind;
+  target: ChannelTargetIn;
+  enabled: boolean;
+  min_severity: AlarmMinSeverity;
+  notify_resolved: boolean;
+  reminder_hours: number | null;
+}
+
+export interface UpdateNotificationChannelRequest {
+  name?: string;
+  target?: ChannelTargetIn;
+  enabled?: boolean;
+  min_severity?: AlarmMinSeverity;
+  notify_resolved?: boolean;
+  reminder_hours?: number | null;
+}
+
+export interface TestNotificationChannelResponse {
+  sent: boolean;
+  error: string | null;
+}
+
 export interface AlertMailerSettingsOut {
   enabled: boolean;
   recipients: string[];
@@ -2441,7 +2497,8 @@ export type ConfigReEnterKind =
   | "lab_agent_token"
   | "user_password"
   | "branding_logo"
-  | "update_source_token";
+  | "update_source_token"
+  | "notification_channel_target";
 
 export interface ConfigReEnterItem {
   kind: ConfigReEnterKind;

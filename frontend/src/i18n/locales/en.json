@@ -1038,7 +1038,8 @@
     "removeLogo": "Remove the custom logo",
     "appName": "App title",
     "appNameDefault": "RESURGAM (default)",
-    "appNameHint": "Shown instead of 'RESURGAM' in the browser tab, the top bar, on the login page and in PDF report footers. Leave empty for the default."
+    "appNameHint": "Shown instead of 'RESURGAM' in the browser tab, the top bar, on the login page and in PDF report footers. Leave empty for the default.",
+    "notificationsTab": "Notifications"
   },
   "auditLog": {
     "title": "Audit Log",
@@ -2129,6 +2130,7 @@
       "datastore_assignments": "Datastore assignments",
       "protection_policies": "Protection policies",
       "pricing_plans": "Pricing plans",
+      "notification_channels": "Notification channels",
       "users": "Users & roles",
       "backup_group_settings": "Backup group settings",
       "application_groups": "Application groups"
@@ -2146,7 +2148,8 @@
         "lab_agent_token": "Lab agent token",
         "user_password": "User password",
         "branding_logo": "Logo",
-        "update_source_token": "Update source access token"
+        "update_source_token": "Update source access token",
+        "notification_channel_target": "Notification channel target"
       }
     }
   },
@@ -2904,5 +2907,56 @@
       "not_found": "The previous template (VMID {{vmid}}) no longer exists on the cluster.",
       "failed": "The previous template (VMID {{vmid}}) could not be removed: {{detail}}. Remove it in Proxmox VE if you no longer need it."
     }
+  },
+  "notificationChannels": {
+    "title": "Chat and webhook notifications",
+    "platformTitle": "Platform notification channels",
+    "intro": "Sends this tenant's alarms to Microsoft Teams, Slack, ntfy, Gotify or any webhook — the same summaries as the alert mailer: one message per change (new, escalated, resolved, optional reminders), never one per alarm.",
+    "platformIntro": "Platform channels receive every alarm: all tenants' alarms plus those without a tenant (guests no backup job covers, unassigned datastores, Instant Recovery problems). Only platform admins see and manage them.",
+    "add": "Add channel",
+    "addTitle": "Add notification channel",
+    "editTitle": "Edit notification channel",
+    "empty": "No channels yet.",
+    "name": "Name",
+    "namePlaceholder": "e.g. Ops Teams channel",
+    "kind": "Type",
+    "kind_teams": "Microsoft Teams",
+    "kind_slack": "Slack",
+    "kind_ntfy": "ntfy",
+    "kind_gotify": "Gotify",
+    "kind_webhook": "Webhook (JSON)",
+    "kindHint_teams": "In Teams: channel → Workflows → \"Post to a channel when a webhook request is received\", then paste the URL the workflow shows.",
+    "kindHint_slack": "A Slack incoming webhook URL (Slack app → Incoming Webhooks).",
+    "kindHint_ntfy": "Publishes to a topic on ntfy.sh or your own ntfy server.",
+    "kindHint_gotify": "Sends to a Gotify server with an application token.",
+    "kindHint_webhook": "POSTs RESURGAM's alarm document as JSON to any URL; optionally signed with HMAC-SHA256.",
+    "target": "Target",
+    "url": "Webhook URL",
+    "urlSecretHint": "The URL is the credential for Teams and Slack. It is stored encrypted and never shown again.",
+    "signingSecret": "Signing secret (optional)",
+    "signingSecretHint": "At least 16 characters. Requests then carry X-Resurgam-Timestamp and X-Resurgam-Signature (sha256 HMAC over \"timestamp.body\").",
+    "serverUrl": "Server URL",
+    "topic": "Topic",
+    "topicHint": "On a public server anyone who knows the topic can read it: use a hard-to-guess name or an access token.",
+    "ntfyToken": "Access token (optional)",
+    "gotifyToken": "Application token",
+    "targetKeepHint": "Leave the target fields empty to keep the stored target. Entering new values replaces it completely.",
+    "publicOnly": "public only",
+    "publicOnlyHint": "Channels set up by a tenant admin can only reach public HTTPS addresses. A platform admin can set up channels to internal systems.",
+    "minSeverity": "Alarms to send",
+    "notifyResolved": "Send when an alarm is resolved",
+    "enabled": "Send notifications",
+    "statusFailing": "Failing",
+    "openAlarms": "Open alarms",
+    "openAlarmsValue": "{{open}} open, {{notified}} sent",
+    "lastSent": "Last sent",
+    "lastError": "{{name}}: last delivery failed: {{error}} RESURGAM retries automatically.",
+    "sendTest": "Send test",
+    "testEntered": "Test entered settings",
+    "testSent": "Test message delivered.",
+    "testFailed": "Test message could not be delivered: {{error}}",
+    "saved": "Channel saved.",
+    "deleteTitle": "Delete notification channel",
+    "deleteBody": "Delete \"{{name}}\"? Its stored target is deleted too; alarms are no longer sent there."
   }
 }

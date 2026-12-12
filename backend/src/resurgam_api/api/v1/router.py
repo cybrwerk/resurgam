@@ -33,6 +33,7 @@ from resurgam_api.api.v1 import (
     leg_applicability,
     mail_settings,
     mfa,
+    notification_channels,
     notification_settings,
     pbs_instances,
     pbs_jobs,
@@ -75,6 +76,7 @@ router.include_router(compliance_attestations.router)
 router.include_router(leg_applicability.router)
 router.include_router(notification_settings.router)
 router.include_router(alert_mailer.router)
+router.include_router(notification_channels.router)
 router.include_router(inventory.router)
 router.include_router(protection_policies.router)
 router.include_router(pricing_plans.router)
