@@ -185,6 +185,18 @@ class ZabbixChangeAnomaliesOut(BaseModel):
     critical_workloads: int = Field(description="Of those, workloads where both signals fired (possible ransomware).")
 
 
+class ZabbixSnapshotRemovalsOut(BaseModel):
+    """Suspicious backup deletion counts (ADR 0040) in one payload -- a single
+    Zabbix master item. Accepted deletions are not counted."""
+
+    suspicious_workloads: int = Field(
+        description="Workloads with backups deleted on PBS that prune doesn't explain, not accepted yet."
+    )
+    critical_workloads: int = Field(
+        description="Of those, workloads whose newest or a protected backup was deleted -- prune never does that."
+    )
+
+
 class ZabbixApiTokensOut(BaseModel):
     """Expiry of RESURGAM's API tokens for PVE clusters and PBS instances (PVE 9.3
     token policy) in one payload -- a single Zabbix master item. Disabled

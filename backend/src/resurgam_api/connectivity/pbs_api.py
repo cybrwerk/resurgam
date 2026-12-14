@@ -531,6 +531,7 @@ def _list_snapshots_in_namespace(
                 comment=entry.get("comment"),
                 crypt_mode=snapshot_crypt_mode(entry.get("files")),
                 key_fingerprint=entry.get("fingerprint") or None,
+                protected=bool(entry.get("protected")),
             )
             for entry in data
         ]
@@ -562,7 +563,8 @@ def list_snapshots(
     (the original assumption here was wrong).
     """
     ns_result = list_namespaces(host, port, trust, token, datastore, timeout)
-    namespaces = ns_result.namespaces if ns_result.reachable and ns_result.namespaces else [""]
+    complete = bool(ns_result.reachable and ns_result.namespaces)
+    namespaces = ns_result.namespaces if complete else [""]
 
     all_snapshots: list[RemoteSnapshot] = []
     for namespace in namespaces:
@@ -571,7 +573,7 @@ def list_snapshots(
             return SnapshotListResult(reachable=False, error=error)
         all_snapshots.extend(batch or [])
 
-    return SnapshotListResult(reachable=True, snapshots=all_snapshots)
+    return SnapshotListResult(reachable=True, snapshots=all_snapshots, complete=complete)
 
 
 def list_tasks(
@@ -1062,6 +1064,7 @@ def _prune_job_from_entry(entry: dict) -> PbsPruneJob:
         keep_yearly=entry.get("keep-yearly"),
         disable=entry.get("disable") == 1,
         comment=entry.get("comment"),
+        max_depth=entry.get("max-depth"),
     )
 
 

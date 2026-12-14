@@ -244,7 +244,7 @@ def create_plan_for_group(
         backup_group = db.get(BackupGroup, member.backup_group_id)
         snapshot = (
             db.query(BackupSnapshot)
-            .filter_by(backup_group_id=backup_group.id)
+            .filter_by(backup_group_id=backup_group.id, removed_from_pbs_at=None)
             .order_by(BackupSnapshot.snapshot_time.desc())
             .first()
         )

@@ -15,6 +15,7 @@ from resurgam_api.connectivity.pbs_api import (
     list_acl_entries,
     list_datastore_usage,
     list_datastores,
+    list_prune_jobs,
     list_remotes,
     list_s3_endpoints,
     list_snapshots,
@@ -22,6 +23,11 @@ from resurgam_api.connectivity.pbs_api import (
     list_tasks,
 )
 from resurgam_api.connectivity.pve_api import list_guests
+from resurgam_api.inventory.snapshot_removal import (
+    SUSPICIOUS_KINDS,
+    detect_snapshot_removals,
+    previous_pass_times,
+)
 from resurgam_api.models.audit import AuditEvent
 from resurgam_api.models.datastore import Datastore, PbsS3Endpoint
 from resurgam_api.models.file_index_entry import FileIndexEntry, not_still_linked
@@ -74,6 +80,10 @@ class InventorySyncResult:
     groups_removed: int = 0
     snapshots_created: int = 0
     snapshots_updated: int = 0
+    # ADR 0040: snapshots newly marked removed this pass, and how many of
+    # those were suspicious (alarm).
+    snapshots_removed: int = 0
+    suspicious_snapshot_removals: int = 0
     usage_captured: bool = False
     file_index_entries_purged: int = 0
     upload_stats_read: int = 0
@@ -453,6 +463,9 @@ def sync_datastore_inventory(
 
     groups_created = groups_updated = snapshots_created = snapshots_updated = 0
     pve_guest_names = _pve_guest_name_lookup(db, settings, datastore)
+    # Read before anything is refreshed below: when each group's backups were
+    # last seen, to tell a fresh removal from an old one (ADR 0040).
+    seen_last_pass = previous_pass_times(db, datastore.id)
 
     grouped: dict[tuple[str, str, str], list[RemoteSnapshot]] = {}
     for snap in result.snapshots:
@@ -516,12 +529,17 @@ def sync_datastore_inventory(
             existing = existing_by_time.get(snapshot_time)
 
             if existing is not None:
+                # Still on PBS, in whichever generation: listed now, and no
+                # longer removed if it had been (ADR 0040).
+                existing.protected = snap.protected
+                existing.last_synced_at = now
+                existing.removed_from_pbs_at = None
+                existing.removal_kind = None
                 if group is not None and existing.backup_group_id == group.id:
                     existing.verify_status = verify_status
                     existing.size_bytes = snap.size
                     existing.crypt_mode = snap.crypt_mode
                     existing.key_fingerprint = snap.key_fingerprint
-                    existing.last_synced_at = now
                     group.last_backup_at = snapshot_time
                     group.last_verify_status = verify_status
                     group.owner = snap.owner
@@ -602,6 +620,7 @@ def sync_datastore_inventory(
                     size_bytes=snap.size,
                     crypt_mode=snap.crypt_mode,
                     key_fingerprint=snap.key_fingerprint,
+                    protected=snap.protected,
                     # Explicit, not the server default (transaction start):
                     # compared with the group's last_synced_at to tell listed
                     # backups from pruned ones (ADR 0035).
@@ -629,14 +648,34 @@ def sync_datastore_inventory(
     # RESURGAM for hours (the Collector was purely additive, never
     # noticing removal). History stays intact; this only stops it from
     # appearing as current.
+    #
+    # Only from a complete listing: when PBS didn't list its namespaces, only
+    # the root namespace was read and everything else would look deleted.
     groups_removed = 0
-    still_live_groups = (
-        db.query(BackupGroup).filter_by(datastore_id=datastore.id, superseded_at=None, removed_from_pbs_at=None).all()
-    )
-    for candidate in still_live_groups:
-        if (candidate.namespace, candidate.backup_type, candidate.backup_id) not in grouped:
-            candidate.removed_from_pbs_at = now
-            groups_removed += 1
+    snapshot_removals: dict[str, int] = {}
+    if result.complete:
+        still_live_groups = (
+            db.query(BackupGroup)
+            .filter_by(datastore_id=datastore.id, superseded_at=None, removed_from_pbs_at=None)
+            .all()
+        )
+        for candidate in still_live_groups:
+            if (candidate.namespace, candidate.backup_type, candidate.backup_id) not in grouped:
+                candidate.removed_from_pbs_at = now
+                groups_removed += 1
+        db.flush()
+        snapshot_removals = detect_snapshot_removals(
+            db,
+            datastore,
+            {
+                key: [(datetime.fromtimestamp(s.backup_time, tz=UTC), s.protected) for s in snaps]
+                for key, snaps in grouped.items()
+            },
+            seen_last_pass,
+            now,
+            server_timezone=instance.server_timezone,
+            load_prune_jobs=lambda: _prune_jobs_or_none(settings, instance, token, trust),
+        )
 
     file_index_entries_purged = _purge_orphaned_file_index_entries(db, datastore, grouped)
 
@@ -654,12 +693,23 @@ def sync_datastore_inventory(
         groups_created=groups_created,
         groups_updated=groups_updated,
         groups_removed=groups_removed,
+        snapshots_removed=sum(snapshot_removals.values()),
+        suspicious_snapshot_removals=sum(
+            count for kind, count in snapshot_removals.items() if kind in SUSPICIOUS_KINDS
+        ),
         snapshots_created=snapshots_created,
         snapshots_updated=snapshots_updated,
         usage_captured=usage_captured,
         file_index_entries_purged=file_index_entries_purged,
         upload_stats_read=upload_stats_read,
     )
+
+
+def _prune_jobs_or_none(settings: Settings, instance: PbsInstance, token: str, trust: TrustConfig):
+    """The instance's prune jobs, or None when PBS can't be asked -- removals
+    are then classified as if no prune job covered them."""
+    jobs = list_prune_jobs(instance.host, instance.port, trust, token, settings.connectivity_timeout_seconds)
+    return jobs.jobs if jobs.reachable else None
 
 
 _COLLECTOR_ACTOR_LABEL = "Collector (automatic)"

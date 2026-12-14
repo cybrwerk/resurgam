@@ -276,6 +276,12 @@ def test_template_reads_only_fields_the_api_provides():
     for item in dependent:
         assert item["preprocessing"][0]["parameters"][0][2:] in anomaly_fields
 
+    removal_fields = set(schemas.ZabbixSnapshotRemovalsOut.model_fields)
+    dependent = [i for i in template["items"] if i.get("master_item", {}).get("key") == "resurgam.snapshot_removals"]
+    assert len(dependent) == 2
+    for item in dependent:
+        assert item["preprocessing"][0]["parameters"][0][2:] in removal_fields
+
     from resurgam_api.schemas.yara import ZabbixYaraOut
 
     yara_fields = set(ZabbixYaraOut.model_fields)

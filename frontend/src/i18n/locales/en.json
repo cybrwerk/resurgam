@@ -63,7 +63,8 @@
     "expandSidebar": "Expand menu",
     "menu": "Menu",
     "reportingChangeAnomalies": "Change Anomalies",
-    "reportingMalwareScan": "Malware Scan"
+    "reportingMalwareScan": "Malware Scan",
+    "reportingDeletedBackups": "Deleted Backups"
   },
   "common": {
     "loading": "Loading…",
@@ -2763,6 +2764,38 @@
     "thresholdsIntro": "When a backup counts as suspicious. The usual is the median change per day of the 14 days before it.",
     "factor": "Times the usual change",
     "minChangedGib": "Minimum change (GiB)"
+  },
+  "deletedBackups": {
+    "title": "Deleted backups",
+    "intro": "Backups deleted on PBS that prune doesn't explain. RESURGAM notices every backup that disappears from PBS and replays the PBS prune jobs to see whether one of them removed it. What prune or a sync job with \"remove vanished\" removes stays quiet; these do not: the newest or a protected backup of a workload (critical -- prune never removes either), backups the prune jobs would have kept, half or more of a workload's backups at once without any prune job, or all backups of a workload (warning). Deleting backups is what ransomware and attackers do before they strike, but also what an admin does to tidy up -- check who deleted them, then accept the deletion with a reason.",
+    "status": "Status",
+    "accepted": "Accepted",
+    "severity": {
+      "critical": "Critical",
+      "warning": "Warning"
+    },
+    "removals": "Deleted backups",
+    "removedAt": "gone since {{when}}",
+    "workloadGone": "PBS no longer has any backup of this workload.",
+    "kind": {
+      "newest": "newest backup deleted",
+      "protected": "protected backup deleted",
+      "against_retention": "deleted although the prune jobs keep it",
+      "bulk": "deleted together with many others, no prune job",
+      "group_removed": "deleted with all backups of the workload"
+    },
+    "acceptance": "Acceptance",
+    "acceptedBy": "Accepted by {{who}} on {{when}}: {{reason}}",
+    "acceptButton": "Accept deletion…",
+    "acceptAll": "Accept all open ({{count}})…",
+    "acceptTitle": "Accept the deletion: {{workload}}",
+    "acceptTitleMany": "Accept the deletions of {{count}} workloads",
+    "acceptIntro": "The deletions found so far stop raising an alarm. Deletions found later alarm again. The acceptance and its reason are kept in the audit log and can't be changed.",
+    "reason": "Reason",
+    "reasonPlaceholder": "e.g. VM decommissioned, ticket 4711",
+    "accept": "Accept",
+    "none": "No suspicious deletions",
+    "noneHint": "Every backup that disappeared from PBS was removed by a prune job or mirrored by a sync job."
   },
   "yara": {
     "title": "Malware Scan",

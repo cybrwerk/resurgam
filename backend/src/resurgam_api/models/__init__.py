@@ -36,6 +36,7 @@ from resurgam_api.models.restore_test import (
     RestoreTestPlanStatus,
 )
 from resurgam_api.models.secrets import LocalSecretValue, SecretReference
+from resurgam_api.models.snapshot_removal import SnapshotRemovalAcceptance
 from resurgam_api.models.sync import SyncJob
 from resurgam_api.models.tenancy import Customer
 from resurgam_api.models.update_source import UpdateSourceSettings
@@ -98,6 +99,7 @@ __all__ = [
     "Role",
     "RoleAssignmentSource",
     "SecretReference",
+    "SnapshotRemovalAcceptance",
     "SyncJob",
     "TaskRun",
     "TaskStatus",

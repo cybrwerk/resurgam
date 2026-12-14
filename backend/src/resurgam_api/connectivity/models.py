@@ -79,6 +79,9 @@ class RemoteSnapshot:
     # "none", "encrypt", "sign-only", "mixed", or None when PBS gave nothing.
     crypt_mode: str | None = None
     key_fingerprint: str | None = None
+    # PBS's `protected` flag: prune never removes a protected snapshot, and
+    # deleting one needs a deliberate "unprotect" first (ADR 0040).
+    protected: bool = False
 
 
 @dataclass(frozen=True)
@@ -86,6 +89,10 @@ class SnapshotListResult:
     reachable: bool
     snapshots: list[RemoteSnapshot] | None = None
     error: str | None = None
+    # False when the namespace listing failed and only the root namespace was
+    # read: everything in other namespaces is then missing from `snapshots`
+    # without having been removed, so removal detection must not run.
+    complete: bool = True
 
 
 @dataclass(frozen=True)
@@ -308,6 +315,9 @@ class PbsPruneJob:
     keep_yearly: int | None = None
     disable: bool = False
     comment: str | None = None
+    # Namespace recursion below `ns` (None = all levels). Read only, for the
+    # removal check (ADR 0040); the job forms don't edit it.
+    max_depth: int | None = None
 
 
 @dataclass(frozen=True)

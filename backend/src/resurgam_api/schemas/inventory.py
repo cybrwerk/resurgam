@@ -189,6 +189,24 @@ class BackupSnapshotOut(BaseModel):
         "take no new space. Null without figures.",
     )
     last_synced_at: datetime = Field(description="When the Collector last saw this backup on PBS.")
+    protected: bool = Field(
+        default=False,
+        description="PBS's protected flag as last seen: prune never removes it, deleting it needs an unprotect first.",
+    )
+    removed_from_pbs_at: datetime | None = Field(
+        default=None,
+        description="When the Collector found this backup gone from PBS; null while PBS still has it. Only "
+        "listed with `include_removed=true`.",
+    )
+    removal_kind: str | None = Field(
+        default=None,
+        description="Why it went, as far as RESURGAM can tell (ADR 0040): `retention` (a prune job removes it), "
+        "`mirrored` (a sync job with remove-vanished mirrored a deletion at the source), `no_policy` (no prune job "
+        "covers it), `incomplete` (still being written when last seen -- a failed backup), `historic` (already gone "
+        "before the previous pass saw it); suspicious, with an alarm: `against_retention` (the prune jobs would "
+        "have kept it), `bulk` (half or more of the backups at once, no prune job), `group_removed` (all backups of "
+        "the workload), `newest` (the newest backup), `protected` (a protected backup). Null while on PBS.",
+    )
 
 
 class TaskRunOut(BaseModel):
@@ -237,6 +255,16 @@ class DatastoreSyncOut(BaseModel):
     snapshots_created: int = Field(description="Snapshots seen for the first time.")
     snapshots_updated: int = Field(
         description="Known snapshots PBS still lists; their verify state, size and encryption were refreshed."
+    )
+    snapshots_removed: int = Field(
+        default=0,
+        description="Snapshots PBS no longer lists, newly marked `removed_from_pbs_at` this pass (ADR 0040), "
+        "whatever the reason.",
+    )
+    suspicious_snapshot_removals: int = Field(
+        default=0,
+        description="Of `snapshots_removed`, the ones that raise an alarm: the newest or a protected backup, "
+        "against the prune jobs' retention, many at once, or a whole workload's backups.",
     )
     error: str | None = Field(description="Error text, when reachable is false.")
 

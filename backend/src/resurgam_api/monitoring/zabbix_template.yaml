@@ -29,7 +29,7 @@ zabbix_export:
         {$RESURGAM.GAPS.UNPROTECTED.MAX}. The offsite lag thresholds are set in RESURGAM (3-2-1 Gaps page).
       vendor:
         name: RESURGAM
-        version: 0.3-8
+        version: 0.3-9
       groups:
         - name: Templates/Applications
       items:
@@ -281,6 +281,77 @@ zabbix_export:
               event_name: 'RESURGAM: {ITEM.LASTVALUE1} workloads look encrypted in their latest backups'
               priority: HIGH
               description: 'A backup changed far more than usual and its data no longer compresses. Check the guest now. RESURGAM -> Change anomalies shows the last backup before it as restore point.'
+              tags:
+                - tag: scope
+                  value: security
+        - uuid: 755de7f456fe49728e0319b37fa9ffe2
+          name: 'Get deleted backups'
+          type: HTTP_AGENT
+          key: resurgam.snapshot_removals
+          delay: 5m
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'GET /api/v1/zabbix/snapshot-removals: how many workloads have backups deleted on PBS that prune does not explain. The deleted-backup items take their values from here.'
+          url: '{$RESURGAM.URL}/api/v1/zabbix/snapshot-removals'
+          headers:
+            - name: Authorization
+              value: 'Bearer {$RESURGAM.TOKEN}'
+          tags:
+            - tag: component
+              value: raw
+        - uuid: 7e4745508fbe4c69ab8964c933217c3f
+          name: 'Deleted backups: Suspicious workloads'
+          type: DEPENDENT
+          key: resurgam.removals.suspicious
+          delay: '0'
+          value_type: UNSIGNED
+          description: 'Workloads with backups deleted on PBS that prune does not explain (against the prune jobs, many at once, or all of them), not accepted in RESURGAM.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.suspicious_workloads
+          master_item:
+            key: resurgam.snapshot_removals
+          tags:
+            - tag: component
+              value: security
+          triggers:
+            - uuid: 0aaa1143a49443ba979b165b07b75ce6
+              expression: 'last(/RESURGAM by HTTP/resurgam.removals.suspicious)>0'
+              name: 'RESURGAM: Backups deleted outside retention'
+              event_name: 'RESURGAM: {ITEM.LASTVALUE1} workloads with backups deleted outside retention'
+              priority: WARNING
+              description: 'Backups were deleted on PBS that the prune jobs would have kept, many at once, or all backups of a workload. Check who deleted them; RESURGAM -> Deleted backups lists them and lets you accept a deliberate deletion.'
+              dependencies:
+                - name: 'RESURGAM: Newest or protected backups deleted'
+                  expression: 'last(/RESURGAM by HTTP/resurgam.removals.critical)>0'
+              tags:
+                - tag: scope
+                  value: security
+        - uuid: 11d10ea39e4d4f90ae381f5ee210b329
+          name: 'Deleted backups: Critical workloads'
+          type: DEPENDENT
+          key: resurgam.removals.critical
+          delay: '0'
+          value_type: UNSIGNED
+          description: 'Of those, workloads whose newest or a protected backup was deleted -- prune never does that; attackers delete backups before they strike.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.critical_workloads
+          master_item:
+            key: resurgam.snapshot_removals
+          tags:
+            - tag: component
+              value: security
+          triggers:
+            - uuid: f0c5cfed42c54e0f861a8d42381caf4d
+              expression: 'last(/RESURGAM by HTTP/resurgam.removals.critical)>0'
+              name: 'RESURGAM: Newest or protected backups deleted'
+              event_name: 'RESURGAM: newest or protected backups of {ITEM.LASTVALUE1} workloads deleted'
+              priority: HIGH
+              description: 'The newest or a protected backup of a workload was deleted on PBS. Prune never does that. Check who deleted it now; RESURGAM -> Deleted backups lists the workloads.'
               tags:
                 - tag: scope
                   value: security

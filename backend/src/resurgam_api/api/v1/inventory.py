@@ -96,7 +96,7 @@ def group_encryption(db: Session, group_id: uuid.UUID) -> dict:
 
 def to_backup_group_out(db: Session, group: BackupGroup) -> BackupGroupOut:
     policy = db.get(ProtectionPolicy, group.protection_policy_id) if group.protection_policy_id else None
-    snapshot_count = db.query(BackupSnapshot).filter_by(backup_group_id=group.id).count()
+    snapshot_count = db.query(BackupSnapshot).filter_by(backup_group_id=group.id, removed_from_pbs_at=None).count()
     status = evaluate_protection_status(policy, group, snapshot_count)
     assignment = get_datastore_assignment(db, group.datastore_id)
     return BackupGroupOut(
@@ -182,11 +182,17 @@ def list_backup_groups(
 @router.get("/backup-groups/{group_id}/snapshots", response_model=list[BackupSnapshotOut])
 def list_backup_group_snapshots(
     group_id: Annotated[uuid.UUID, _GROUP_ID],
+    include_removed: bool = Query(
+        False,
+        description="Also list backups PBS no longer has (`removed_from_pbs_at` set, with `removal_kind`). "
+        "Default: only backups still on PBS.",
+    ),
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> list[BackupSnapshotOut]:
-    """Every known snapshot of one backup group, oldest first. Any authenticated user with access to the group's
-    effective customer (404 otherwise).
+    """The snapshots of one backup group that PBS still has, oldest first; with `include_removed=true` also the
+    ones deleted or pruned since. Any authenticated user with access to the group's effective customer (404
+    otherwise).
     """
     group = db.get(BackupGroup, group_id)
     if group is None:
@@ -199,10 +205,10 @@ def list_backup_group_snapshots(
             # 404, not 403: don't confirm existence of an out-of-scope object.
             raise ResurgamApiError(code="not_found", message="Backup group not found.", status_code=404)
 
-    snapshots = (
-        db.query(BackupSnapshot).filter_by(backup_group_id=group_id).order_by(BackupSnapshot.snapshot_time).all()
-    )
-    return [BackupSnapshotOut.model_validate(s) for s in snapshots]
+    query = db.query(BackupSnapshot).filter_by(backup_group_id=group_id)
+    if not include_removed:
+        query = query.filter(BackupSnapshot.removed_from_pbs_at.is_(None))
+    return [BackupSnapshotOut.model_validate(s) for s in query.order_by(BackupSnapshot.snapshot_time).all()]
 
 
 @router.post("/backup-groups/{group_id}/assign-customer", response_model=BackupGroupOut)

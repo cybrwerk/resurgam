@@ -137,6 +137,9 @@ class CopyEdge:
     group_filter: tuple[str, ...]
     # Where the copy goes, readable, also when the target isn't connected.
     target_label: str
+    # PBS's `remove-vanished`: the job deletes what vanished at the source,
+    # so a deletion on the target can be a mirrored one (ADR 0040).
+    remove_vanished: bool = False
 
 
 def _normalize_fingerprint(value: str | None) -> str | None:
@@ -194,6 +197,7 @@ def build_copy_edges(db: Session) -> list[CopyEdge]:
                 max_depth=job.max_depth,
                 group_filter=tuple(job.group_filter or ()),
                 target_label=target_label,
+                remove_vanished=bool(job.remove_vanished),
             )
         )
     return edges
@@ -409,11 +413,20 @@ def copy_group_ids(db: Session, groups: list[BackupGroup], edges: list[CopyEdge]
 
 def _is_copy(group: BackupGroup, edges: list[CopyEdge]) -> bool:
     """On a sync job's target datastore, inside the namespace it writes to."""
-    return any(
+    return any(_edge_writes_to(edge, group) for edge in edges)
+
+
+def _edge_writes_to(edge: CopyEdge, group: BackupGroup) -> bool:
+    return (
         edge.target_datastore_id == group.datastore_id
         and map_namespace(group.namespace or "", edge.target_ns, edge.target_ns, edge.max_depth) is not None
-        for edge in edges
     )
+
+
+def is_mirrored_copy(group: BackupGroup, edges: list[CopyEdge]) -> bool:
+    """Written by a sync job with `remove-vanished`: deletions at the source
+    are repeated here (ADR 0040)."""
+    return any(edge.remove_vanished and _edge_writes_to(edge, group) for edge in edges)
 
 
 def _apply_lag(

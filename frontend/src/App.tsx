@@ -9,6 +9,7 @@ import { AuthCallbackPage } from "./pages/AuthCallbackPage";
 import { BillingPage } from "./pages/BillingPage";
 import { BackupGapsPage } from "./pages/BackupGapsPage";
 import { ChangeAnomaliesPage } from "./pages/ChangeAnomaliesPage";
+import { DeletedBackupsPage } from "./pages/DeletedBackupsPage";
 import { CapacityTrendsPage } from "./pages/CapacityTrendsPage";
 import { CredentialsPage } from "./pages/CredentialsPage";
 import { CustomerPanelPage } from "./pages/CustomerPanelPage";
@@ -71,6 +72,7 @@ const PAGE_BY_PATH: Record<string, ReactNode> = {
   "/reporting/capacity-trends": <CapacityTrendsPage />,
   "/reporting/backup-gaps": <BackupGapsPage />,
   "/reporting/change-anomalies": <ChangeAnomaliesPage />,
+  "/reporting/deleted-backups": <DeletedBackupsPage />,
   "/reporting/malware-scan": <MalwareScanPage />,
   "/reporting/tenant-usage": <BillingPage />,
   "/reporting/recovery-evidence": <RecoveryEvidencePage />,

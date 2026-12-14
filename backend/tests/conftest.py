@@ -263,8 +263,12 @@ def _no_real_manifest_reads(monkeypatch):
     """The Collector reads snapshot manifests for the change rate (ADR 0034).
     Tests that sync an inventory against a mocked snapshot listing must not
     send those reads to a real host: they answer "try again later" unless a
-    test replaces this stub itself."""
+    test replaces this stub itself. The same for the prune jobs the removal
+    check reads (ADR 0040): none, unless a test sets them."""
     from resurgam_api.collector import sync as collector_sync
-    from resurgam_api.connectivity.models import SnapshotUploadStats
+    from resurgam_api.connectivity.models import PbsPruneJobListResult, SnapshotUploadStats
 
     monkeypatch.setattr(collector_sync, "get_snapshot_upload_stats", lambda *a, **k: SnapshotUploadStats(state=None))
+    monkeypatch.setattr(
+        collector_sync, "list_prune_jobs", lambda *a, **k: PbsPruneJobListResult(reachable=True, jobs=[])
+    )
