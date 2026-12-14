@@ -26,12 +26,13 @@ vi.mock("../api/resources", () => ({
   instanceSettingsApi: { get: vi.fn(), update: vi.fn() },
   notificationSettingsApi: { get: vi.fn(), update: vi.fn() },
   alertMailerApi: { get: vi.fn(), update: vi.fn(), sendTest: vi.fn() },
+  reportMailerApi: { get: vi.fn(), update: vi.fn(), sendNow: vi.fn() },
   pveClustersApi: { list: vi.fn() },
 }));
 
 const {
   customersApi, datastoresApi, pbsInstancesApi, billingApi, fileIndexSettingsApi, complianceAttestationsApi, legApplicabilityApi,
-  instanceSettingsApi, notificationSettingsApi, alertMailerApi, pveClustersApi,
+  instanceSettingsApi, notificationSettingsApi, alertMailerApi, reportMailerApi, pveClustersApi,
 } = await import("../api/resources");
 
 const ACTIVE_CUSTOMER: CustomerOut = {
@@ -90,6 +91,11 @@ function setup(customers: CustomerOut[]) {
   vi.mocked(alertMailerApi.get).mockResolvedValue({
     enabled: false, recipients: [], min_severity: "warning", notify_resolved: true, reminder_hours: null,
     open_alarm_count: 0, notified_alarm_count: 0, last_attempt_at: null, last_sent_at: null, last_error: null,
+  });
+  vi.mocked(reportMailerApi.get).mockResolvedValue({
+    enabled: false, recipients: [], frequency: "monthly", send_day: 1, framework: false,
+    next_period_from: null, next_period_to: null, next_send_on: null, last_period_to: null,
+    last_attempt_at: null, last_sent_at: null, last_error: null, last_report_id: null,
   });
 }
 
@@ -401,26 +407,28 @@ describe("CustomersPage — notification settings", () => {
 
     await userEvent.setup().click(await screen.findByText("Acme AG"));
     const section = within(await screen.findByTestId("notification-settings"));
-    await waitFor(() => expect(section.getAllByText("No email set").length).toBe(2));
+    await waitFor(() => expect(section.getAllByText("No email set").length).toBe(1));
     expect(section.queryByText("Alarm notifications")).not.toBeInTheDocument();
+    expect(section.queryByText("Report notifications")).not.toBeInTheDocument();
     expect(await screen.findByTestId("alert-mailer")).toBeInTheDocument();
+    expect(await screen.findByTestId("report-mailer")).toBeInTheDocument();
   });
 
   it("shows a configured recipient and its enabled status", async () => {
     setup([ACTIVE_CUSTOMER]);
     vi.mocked(notificationSettingsApi.get).mockResolvedValue({
-      report_notification_email: "reports@example.com", report_notifications_enabled: true,
+      report_notification_email: null, report_notifications_enabled: false,
       alarm_notification_email: null, alarm_notifications_enabled: false,
-      billing_notification_email: null, billing_notifications_enabled: false,
+      billing_notification_email: "billing@example.com", billing_notifications_enabled: true,
     });
     renderWithProviders(<CustomersPage />);
 
     await userEvent.setup().click(await screen.findByText("Acme AG"));
     const section = within(await screen.findByTestId("notification-settings"));
-    await waitFor(() => expect(section.getByText(/reports@example.com/)).toBeInTheDocument());
+    await waitFor(() => expect(section.getByText(/billing@example.com/)).toBeInTheDocument());
   });
 
-  it("saves reports and billing in one PUT without touching the alarm fields", async () => {
+  it("saves billing without touching the alarm or report fields", async () => {
     setup([ACTIVE_CUSTOMER]);
     vi.mocked(notificationSettingsApi.update).mockResolvedValue({
       report_notification_email: "reports@example.com", report_notifications_enabled: true,
@@ -432,18 +440,16 @@ describe("CustomersPage — notification settings", () => {
 
     await user.click(await screen.findByText("Acme AG"));
     const section = within(await screen.findByTestId("notification-settings"));
-    await waitFor(() => expect(section.getAllByText("No email set").length).toBe(2));
+    await waitFor(() => expect(section.getAllByText("No email set").length).toBe(1));
     await user.click(section.getByRole("button", { name: "Edit" }));
 
-    await user.type(section.getByLabelText("Report notifications"), "reports@example.com");
     await user.type(section.getByLabelText("Billing notifications"), "billing@example.com");
-    await user.click(section.getAllByRole("checkbox")[0]); // report enabled
+    await user.click(section.getAllByRole("checkbox")[0]); // billing enabled
     await user.click(section.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
       expect(notificationSettingsApi.update).toHaveBeenCalledWith("cust-1", {
-        report_notification_email: "reports@example.com", report_notifications_enabled: true,
-        billing_notification_email: "billing@example.com", billing_notifications_enabled: false,
+        billing_notification_email: "billing@example.com", billing_notifications_enabled: true,
       }),
     );
   });

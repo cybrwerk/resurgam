@@ -2039,8 +2039,8 @@ export interface NotificationSettingsOut {
 
 /** Alarm fields are optional: omitted = left unchanged (the Alert Mailer panel owns them). */
 export interface UpdateNotificationSettingsRequest {
-  report_notification_email: string | null;
-  report_notifications_enabled: boolean;
+  report_notification_email?: string | null;
+  report_notifications_enabled?: boolean;
   alarm_notification_email?: string | null;
   alarm_notifications_enabled?: boolean;
   billing_notification_email: string | null;
@@ -2129,6 +2129,43 @@ export interface UpdateAlertMailerSettingsRequest {
 export interface SendTestAlertResponse {
   sent: boolean;
   recipients: string[];
+  error: string | null;
+}
+
+/** Scheduled report mails (ADR 0039). */
+export type ReportFrequency = "monthly" | "quarterly";
+
+export interface ReportMailerSettingsOut {
+  enabled: boolean;
+  recipients: string[];
+  frequency: ReportFrequency;
+  send_day: number;
+  framework: boolean;
+  next_period_from: string | null;
+  next_period_to: string | null;
+  next_send_on: string | null;
+  last_period_to: string | null;
+  last_attempt_at: string | null;
+  last_sent_at: string | null;
+  last_error: string | null;
+  last_report_id: string | null;
+}
+
+export interface UpdateReportMailerSettingsRequest {
+  enabled: boolean;
+  recipients: string[];
+  frequency: ReportFrequency;
+  send_day: number;
+  framework: boolean;
+}
+
+export interface SendReportNowResponse {
+  sent: boolean;
+  recipients: string[];
+  date_from: string;
+  date_to: string;
+  report_id: string;
+  attached: boolean;
   error: string | null;
 }
 

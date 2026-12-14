@@ -61,7 +61,14 @@ def _resolve_password(db: Session, settings: Settings, mail_settings: MailSettin
 
 
 def send_email(
-    db: Session, settings: Settings, *, to: str, subject: str, body_text: str, body_html: str | None = None
+    db: Session,
+    settings: Settings,
+    *,
+    to: str,
+    subject: str,
+    body_text: str,
+    body_html: str | None = None,
+    attachments: list[tuple[str, bytes, str]] | None = None,
 ) -> None:
     """Sends one email through the configured MTA. Raises
     `MailNotConfiguredError` if mail isn't set up/enabled, or
@@ -69,6 +76,9 @@ def send_email(
     silently swallows a failure, matching this codebase's "never hide a
     real failure behind a no-op" discipline (e.g. `restore_test_plans.py`'s
     cleanup-failure fix earlier this session).
+
+    `attachments`: (filename, content, MIME type such as
+    "application/pdf") -- the report mailer's PDF.
     """
     mail_settings = get_mail_settings(db)
     if mail_settings is None or not mail_settings.enabled:
@@ -85,6 +95,9 @@ def send_email(
     message.set_content(body_text)
     if body_html:
         message.add_alternative(body_html, subtype="html")
+    for filename, content, mime_type in attachments or []:
+        maintype, _, subtype = mime_type.partition("/")
+        message.add_attachment(content, maintype=maintype, subtype=subtype or "octet-stream", filename=filename)
 
     password = _resolve_password(db, settings, mail_settings)
     try:

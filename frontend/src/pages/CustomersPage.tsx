@@ -20,6 +20,7 @@ import { ConfirmActionDialog } from "../components/ConfirmActionDialog";
 import { DataTable, type DataTableColumn } from "../components/DataTable";
 import { InlineAlert } from "../components/InlineAlert";
 import { AlertMailerPanel } from "../components/AlertMailerPanel";
+import { ReportMailerPanel } from "../components/ReportMailerPanel";
 import { Modal } from "../components/Modal";
 import { NotificationChannelsPanel } from "../components/NotificationChannelsPanel";
 import { PageHeader } from "../components/PageHeader";
@@ -660,12 +661,12 @@ function LegApplicabilitySection({ customerId }: { customerId: string }) {
   );
 }
 
-// Alarm mails have their own panel (AlertMailerPanel: several recipients,
-// severity, reminders, test mail), so only reports and billing are here.
-type NotificationCategory = "report" | "billing";
-const NOTIFICATION_CATEGORIES: NotificationCategory[] = ["report", "billing"];
+// Alarm and report mails have their own panels (AlertMailerPanel,
+// ReportMailerPanel: several recipients, schedule, test/send-now), so only
+// billing is left here.
+type NotificationCategory = "billing";
+const NOTIFICATION_CATEGORIES: NotificationCategory[] = ["billing"];
 const NOTIFICATION_CATEGORY_TITLE_KEY: Record<NotificationCategory, string> = {
-  report: "customers.notificationReport",
   billing: "customers.notificationBilling",
 };
 
@@ -681,27 +682,22 @@ function NotificationSettingsSection({ customerId }: { customerId: string }) {
   const queryClient = useQueryClient();
   const settingsKey = ["notification-settings", customerId];
   const [editing, setEditing] = useState(false);
-  const [emails, setEmails] = useState<Record<NotificationCategory, string>>({ report: "", billing: "" });
-  const [enabled, setEnabled] = useState<Record<NotificationCategory, boolean>>({ report: false, billing: false });
+  const [emails, setEmails] = useState<Record<NotificationCategory, string>>({ billing: "" });
+  const [enabled, setEnabled] = useState<Record<NotificationCategory, boolean>>({ billing: false });
   const [error, setError] = useState<string | null>(null);
 
   const settingsQuery = useQuery({ queryKey: settingsKey, queryFn: () => notificationSettingsApi.get(customerId) });
 
   const startEditing = (data: typeof settingsQuery.data) => {
     if (!data) return;
-    setEmails({
-      report: data.report_notification_email ?? "", billing: data.billing_notification_email ?? "",
-    });
-    setEnabled({
-      report: data.report_notifications_enabled, billing: data.billing_notifications_enabled,
-    });
+    setEmails({ billing: data.billing_notification_email ?? "" });
+    setEnabled({ billing: data.billing_notifications_enabled });
     setEditing(true);
   };
 
   const saveMutation = useMutation({
     mutationFn: () =>
       notificationSettingsApi.update(customerId, {
-        report_notification_email: emails.report.trim() === "" ? null : emails.report.trim(), report_notifications_enabled: enabled.report,
         billing_notification_email: emails.billing.trim() === "" ? null : emails.billing.trim(), billing_notifications_enabled: enabled.billing,
       }),
     onSuccess: () => {
@@ -712,10 +708,10 @@ function NotificationSettingsSection({ customerId }: { customerId: string }) {
     onError: (err) => setError(err instanceof ApiError ? err.message : t("common.loadError")),
   });
 
-  const emailFor = (data: NonNullable<typeof settingsQuery.data>, category: NotificationCategory) =>
-    category === "report" ? data.report_notification_email : data.billing_notification_email;
-  const enabledFor = (data: NonNullable<typeof settingsQuery.data>, category: NotificationCategory) =>
-    category === "report" ? data.report_notifications_enabled : data.billing_notifications_enabled;
+  const emailFor = (data: NonNullable<typeof settingsQuery.data>, _category: NotificationCategory) =>
+    data.billing_notification_email;
+  const enabledFor = (data: NonNullable<typeof settingsQuery.data>, _category: NotificationCategory) =>
+    data.billing_notifications_enabled;
 
   return (
     <Panel
@@ -924,6 +920,8 @@ function CustomerDetailModal({ customer, onClose }: { customer: CustomerOut; onC
           <NotificationSettingsSection customerId={customer.id} />
 
           <AlertMailerPanel customerId={customer.id} />
+
+          <ReportMailerPanel customerId={customer.id} />
 
           <NotificationChannelsPanel customerId={customer.id} />
         </div>

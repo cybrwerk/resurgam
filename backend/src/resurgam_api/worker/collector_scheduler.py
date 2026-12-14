@@ -48,7 +48,10 @@ per-customer alert mailer (`alert_mailer.py`) mails alarm changes --
 right after the sync, which is what changes the alarms. Isolated too:
 mail trouble never affects the collector. The chat/webhook notification
 channels (`notifications/channels.py`, ADR 0038) run right after it, on
-the same interval and isolated the same way.
+the same interval and isolated the same way. The report mailer
+(`report_mailer.py`, ADR 0039) checks every `REPORT_MAILER_INTERVAL_SECONDS`
+whether a customer's scheduled Recovery Evidence PDF is due -- isolated
+the same way, so a report that fails to render never stops the loop.
 """
 
 from __future__ import annotations
@@ -75,6 +78,7 @@ from resurgam_api.instance_settings import effective_collector_poll_interval_min
 from resurgam_api.models.pbs import PbsInstance
 from resurgam_api.notifications.channels import run_notification_channels
 from resurgam_api.pve_job_reenable import run_due_reenables
+from resurgam_api.report_mailer import REPORT_MAILER_INTERVAL_SECONDS, run_report_mailer
 from resurgam_api.update_source import run_due_check
 
 logger = logging.getLogger("resurgam_api.worker.collector_scheduler")
@@ -176,6 +180,7 @@ def run_forever() -> None:
     )
 
     last_alert_mailer_run: float | None = None
+    last_report_mailer_run: float | None = None
     while True:
         with session_factory() as db:
             run_tick(db, settings)
@@ -195,6 +200,17 @@ def run_forever() -> None:
                 except Exception:  # nor may a chat or webhook target
                     db.rollback()
                     logger.exception("collector scheduler: notification channel pass failed")
+
+            if (
+                last_report_mailer_run is None
+                or time.monotonic() - last_report_mailer_run >= REPORT_MAILER_INTERVAL_SECONDS
+            ):
+                last_report_mailer_run = time.monotonic()
+                try:
+                    run_report_mailer(db, settings)
+                except Exception:  # a report that fails to render or send must not stop the loop
+                    db.rollback()
+                    logger.exception("collector scheduler: report mailer pass failed")
 
         time.sleep(_TICK_SECONDS)
 

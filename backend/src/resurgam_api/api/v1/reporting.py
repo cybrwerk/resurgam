@@ -1,4 +1,3 @@
-import hashlib
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
@@ -10,13 +9,10 @@ from resurgam_api.api.v1.customers import get_customer_in_scope_or_404
 from resurgam_api.auth.dependency import get_current_user
 from resurgam_api.auth.models import AuthenticatedUser
 from resurgam_api.auth.scope import visible_customer_ids
-from resurgam_api.branding import get_branding_settings
 from resurgam_api.db import get_db
 from resurgam_api.errors import ResurgamApiError
 from resurgam_api.models.report_history import ReportHistory, ReportHistoryContent
-from resurgam_api.reporting.framework_mapping import FRAMEWORK_SECTION_CONTROLS
-from resurgam_api.reporting.pdf import render_recovery_evidence_pdf
-from resurgam_api.reporting.recovery_evidence import compute_recovery_evidence_report
+from resurgam_api.reporting.archive import build_report, generate_and_archive_pdf
 from resurgam_api.schemas.report_history import ReportHistoryOut
 from resurgam_api.schemas.reporting import RecoveryEvidenceReportOut
 
@@ -41,11 +37,7 @@ def _build_report(
 ) -> RecoveryEvidenceReportOut:
     customer = get_customer_in_scope_or_404(db, customer_id, user)
     resolved_from, resolved_to = _resolve_date_range(date_from, date_to)
-    report = compute_recovery_evidence_report(db, customer, resolved_from, resolved_to, user.user_id)
-    if framework:
-        report.framework = True
-        report.section_controls = FRAMEWORK_SECTION_CONTROLS
-    return report
+    return build_report(db, customer, resolved_from, resolved_to, framework, user.user_id)
 
 
 @router.get("/recovery-evidence", response_model=RecoveryEvidenceReportOut)
@@ -101,36 +93,16 @@ def get_recovery_evidence_report_pdf(
     `GET /recovery-evidence/history/{id}/pdf`, even if the underlying
     data (and therefore a freshly-generated report) has since changed.
     """
-    report = _build_report(db, customer_id, date_from, date_to, framework, user)
-    # Generated *before* rendering, not derived from the PDF bytes, so it
-    # can be printed on every page of the document itself -- unlike the
-    # SHA-256 checksum below, which is a hash of the rendered bytes and
-    # therefore can never appear inside the file it's a hash of. This ID
-    # is also this row's own primary key, so looking it up (printed on
-    # the page) resolves straight to the checksum recorded for it.
-    report_id = uuid.uuid4()
-    pdf_bytes = render_recovery_evidence_pdf(report, branding=get_branding_settings(db), report_id=report_id)
-
-    history = ReportHistory(
-        id=report_id,
-        report_type="recovery_evidence",
-        customer_id=customer_id,
-        date_from=report.date_from,
-        date_to=report.date_to,
-        framework=framework,
-        generated_by_user_id=user.user_id,
-        sha256_checksum=hashlib.sha256(pdf_bytes).hexdigest(),
+    customer = get_customer_in_scope_or_404(db, customer_id, user)
+    resolved_from, resolved_to = _resolve_date_range(date_from, date_to)
+    archived = generate_and_archive_pdf(
+        db, customer, resolved_from, resolved_to, framework=framework, user_id=user.user_id
     )
-    db.add(history)
-    db.flush()
-    db.add(ReportHistoryContent(report_history_id=history.id, pdf_content=pdf_bytes))
     db.commit()
-
-    filename = f"recovery-evidence-{report.customer_match_code}-{report.date_to}.pdf"
     return Response(
-        content=pdf_bytes,
+        content=archived.pdf,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": f'attachment; filename="{archived.filename}"'},
     )
 
 

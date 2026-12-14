@@ -74,11 +74,19 @@ def update_customer_notification_settings(
         row = CustomerNotificationSettings(customer_id=customer_id)
         db.add(row)
 
-    row.report_notification_email = body.report_notification_email
-    row.report_notifications_enabled = body.report_notifications_enabled
-    # The alarm recipient is owned by the Alert Mailer panel now
-    # (`api/v1/alert_mailer.py`); a client that leaves the two alarm
-    # fields out must not wipe what was set up there.
+    # Report and alarm recipients are owned by their own panels now
+    # (`api/v1/report_mailer.py`, `api/v1/alert_mailer.py`); a client that
+    # leaves those fields out must not wipe what was set up there.
+    if "report_notification_email" in body.model_fields_set:
+        row.report_notification_email = body.report_notification_email
+    if "report_notifications_enabled" in body.model_fields_set:
+        row.report_notifications_enabled = body.report_notifications_enabled
+    if row.report_notifications_enabled and not row.report_notification_email:
+        raise ResurgamApiError(
+            code="validation_error",
+            message="report_notification_email must be set to enable this notification category",
+            status_code=422,
+        )
     if "alarm_notification_email" in body.model_fields_set:
         row.alarm_notification_email = body.alarm_notification_email
     if "alarm_notifications_enabled" in body.model_fields_set:
@@ -100,7 +108,7 @@ def update_customer_notification_settings(
             target_id=str(customer_id),
             correlation_id=getattr(request.state, "correlation_id", None),
             detail={
-                "report_notifications_enabled": body.report_notifications_enabled,
+                "report_notifications_enabled": row.report_notifications_enabled,
                 "alarm_notifications_enabled": row.alarm_notifications_enabled,
                 "billing_notifications_enabled": body.billing_notifications_enabled,
             },

@@ -5,6 +5,7 @@ import { Link, useParams } from "react-router-dom";
 import { ApiError } from "../api/client";
 import { billingApi, customersApi, fileIndexSettingsApi } from "../api/resources";
 import { AlertMailerPanel } from "../components/AlertMailerPanel";
+import { ReportMailerPanel } from "../components/ReportMailerPanel";
 import { EmptyState } from "../components/EmptyState";
 import { EncryptionKeysPanel } from "../components/EncryptionKeys";
 import { PageHeader } from "../components/PageHeader";
@@ -133,6 +134,8 @@ export function CustomerPanelPage() {
             </Panel>
 
             <AlertMailerPanel customerId={customerId!} />
+
+            <ReportMailerPanel customerId={customerId!} />
 
             <EncryptionKeysPanel customerId={customerId!} />
 

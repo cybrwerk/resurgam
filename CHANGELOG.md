@@ -11,6 +11,14 @@ the signed update bundle, where the appliance's Updates page shows it before you
   inside Proxmox VE's guest-agent file read, which a Windows guest agent missed on ~1 MB chunks. The
   listing is now written in chunks of at most 256 KiB. Tested on PVE 9.3 with a Windows guest:
   228,660 entries, no timeouts. Needs the lab agent from this release (see ADR 0021).
+- **Scheduled report mails.** Each tenant can get its Recovery Evidence report as a PDF by mail, monthly
+  (previous calendar month) or quarterly (previous quarter), on a day you choose (Tenants → a tenant, or
+  the Customer Panel → "Report mailer"). Every mailed PDF is archived in the report history with its
+  checksum, which is also in the mail. Switching it on starts with the next period; "Send now" mails the
+  current one right away. If sending fails, the mailer retries hourly with the same PDF. The old "Report
+  notifications" address on the tenant's notification form, which never sent anything, has moved into
+  this panel and starts switched off. The appliance host gets the PDF libraries the scheduler needs
+  (installed by the update). See ADR 0039.
 
 ## 0.3.7
 

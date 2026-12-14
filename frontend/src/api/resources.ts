@@ -117,6 +117,9 @@ import type {
   AlertMailerSettingsOut,
   UpdateAlertMailerSettingsRequest,
   SendTestAlertResponse,
+  ReportMailerSettingsOut,
+  UpdateReportMailerSettingsRequest,
+  SendReportNowResponse,
   OidcDiscoveryTestResponse,
   OidcSettingsOut,
   PbsInstanceCreateRequest,
@@ -1005,6 +1008,18 @@ export const alertMailerApi = {
     apiRequest<AlertMailerSettingsOut>(`/customers/${customerId}/alert-mailer`, { method: "PUT", body }),
   sendTest: (customerId: string, recipients?: string[]) =>
     apiRequest<SendTestAlertResponse>(`/customers/${customerId}/alert-mailer/test`, {
+      method: "POST",
+      body: recipients ? { recipients } : {},
+    }),
+};
+
+/** Scheduled report mails (ADR 0039). */
+export const reportMailerApi = {
+  get: (customerId: string) => apiRequest<ReportMailerSettingsOut>(`/customers/${customerId}/report-mailer`),
+  update: (customerId: string, body: UpdateReportMailerSettingsRequest) =>
+    apiRequest<ReportMailerSettingsOut>(`/customers/${customerId}/report-mailer`, { method: "PUT", body }),
+  sendNow: (customerId: string, recipients?: string[]) =>
+    apiRequest<SendReportNowResponse>(`/customers/${customerId}/report-mailer/send`, {
       method: "POST",
       body: recipients ? { recipients } : {},
     }),

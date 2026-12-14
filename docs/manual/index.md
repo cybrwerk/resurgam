@@ -32,6 +32,7 @@ Short how-tos for the running appliance. UI labels are quoted as the English UI 
 - [Configuration export: what is (not) in it](#configuration-export-what-is-not-in-it)
 - [Overdue backups on the Dashboard](#overdue-backups-on-the-dashboard)
 - [Alert mailer (per tenant)](#alert-mailer-per-tenant)
+- [Report mailer (per tenant)](#report-mailer-per-tenant)
 - [Chat and webhook notifications](#chat-and-webhook-notifications)
 - [API documentation and the OpenAPI schema](#api-documentation-and-the-openapi-schema)
 
@@ -706,6 +707,42 @@ what was sent, so switching it back on reports every alarm that is open at that 
 Who can change it: a platform admin, or the tenant's own customer admin. API:
 `GET`/`PUT /api/v1/customers/{id}/alert-mailer`, `POST /api/v1/customers/{id}/alert-mailer/test`.
 The configuration export includes these settings.
+
+### Report mailer (per tenant)
+
+Mails a tenant's Recovery Evidence report as a PDF on a fixed day (ADR 0039). Open the tenant
+(Administration → Tenants → a tenant, or the tenant's own Customer Panel) → "Report mailer" → "Edit":
+
+- **Mail the report on schedule** on, and one or more **Recipients** (one per line or comma-separated,
+  up to 10).
+- **Report period**: "Monthly" covers the previous calendar month; "Quarterly" covers the previous
+  calendar quarter (Jan–Mar, Apr–Jun, Jul–Sep, Oct–Dec).
+- **Send on day of month**: 1–28, UTC. A monthly report for November goes out on that day in December;
+  quarterly reports go out on that day in January, April, July and October. The mailer checks every
+  15 minutes, so the mail arrives early that day.
+- **Include ISO 27001, SOC 2 and ISO 9001 control references**: the same option as the Recovery Evidence
+  download.
+- **Send now** generates the report for the last full period and mails it right away -- in edit mode to
+  the addresses typed in, before you save them. It does not change the schedule.
+
+Switching the mailer on (or changing the period or the day) starts with the **next** period: no mail
+goes out for a period that is already due, so turning it on mid-month doesn't send last month's report
+by surprise. The panel shows when the next report goes out and which period it covers; use "Send now"
+for the current one.
+
+Every report the mailer sends -- scheduled or "Send now" -- is archived in the report history
+(Reporting → Recovery Evidence → History) with its SHA-256 checksum, exactly like a downloaded PDF.
+The checksum and report ID are also in the mail, so a recipient can check the attachment against the
+archive. PDFs larger than 10 MB are not attached; the mail points to the archive instead.
+
+Mail delivery itself is set up under System Settings → Mail. If sending fails, the panel shows the error
+and the mailer retries every hour with the same archived PDF, so the archive doesn't fill up with copies.
+If a period still can't be sent by the time the next one is due, the newer one replaces it.
+
+Who can change it: a platform admin, or the tenant's own customer admin. API:
+`GET`/`PUT /api/v1/customers/{id}/report-mailer`, `POST /api/v1/customers/{id}/report-mailer/send`.
+The configuration export includes the recipients and the schedule; after an import, the first mail is
+again the next one on schedule.
 
 ### Chat and webhook notifications
 
