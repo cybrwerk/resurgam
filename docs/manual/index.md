@@ -342,6 +342,7 @@ appliance's address already filled in, and lists every value to enter in Zabbix.
 | Each PBS × task type (discovered: backup, verify, prune, garbage_collection, sync) | status of the newest task, time since it started | "Last … task failed" (average), "Last … task ended with warnings" (warning), "No … task for too long" > `{$RESURGAM.JOB.AGE.MAX}` (warning) |
 | 3-2-1 gaps | guests in no backup job, offsite copy gaps, critical offsite gaps, largest offsite lag (hours; -1 = no copy expected) | "PVE guests without a backup job" > `{$RESURGAM.GAPS.UNPROTECTED.MAX}` (warning), "Workloads without a current offsite copy" > 0 (warning), "Offsite copies missing or far behind" > 0 (high). Same counting as *3-2-1 gaps*; accepted gaps are not counted |
 | Change anomalies | workloads with unusual backup changes, of them critical (both signals) | "Workloads with unusual backup changes" > 0 (warning), "Possible ransomware: backups changed and no longer compress" > 0 (high). Accepted backups are not counted |
+| Deleted backups | workloads with backups deleted outside retention, of them critical (newest or protected backup) | "Backups deleted outside retention" > 0 (warning), "Newest or protected backups deleted" > 0 (high). Accepted deletions are not counted |
 | Malware scan | workloads whose newest scanned backup has open YARA hits, failed scans (24 h), queued scans | "Malware found in backups" > 0 (high), "Malware scans failed" > 0 (warning). Accepted hits are not counted |
 | API tokens (hourly) | PVE clusters and PBS instances whose API token has expired, expires within 7 days, within 30 days | "API token expired" > 0 (high), "API token expires within 7 days" > 0 (average), "API token expires within 30 days" > 0 (warning). Tokens without a known expiry date are not counted; see *API token expiry* |
 
@@ -542,6 +543,36 @@ volume signal. Slow ransomware that encrypts a little each day stays below the f
 signals (renamed files, new extensions) are planned as a second stage.
 
 API: `GET /change-anomalies`, `POST /change-anomalies/acceptances`, `PUT /change-anomalies/thresholds`.
+
+### Deleted backups: removals prune doesn't explain
+
+RESURGAM notices every backup that disappears from PBS (design: ADR 0040). After each Collector pass, a
+backup PBS no longer lists is marked as removed. It disappears from the snapshot lists, restore pickers
+and the File workspace, but stays in reports and history. Each removal gets a reason:
+
+- **Normal, no alarm**: a PBS prune job removes it (RESURGAM replays the prune jobs with PBS's own
+  algorithm and the PBS server's time zone), a sync job with "remove vanished" mirrored a deletion at
+  the source, no prune job covers the workload, or it was a failed backup still being written.
+- **Warning**: the prune jobs that cover it would have kept it; no prune job covers it, and half or
+  more of the workload's backups (at least 3) went at once; or every backup of the workload was
+  deleted.
+- **Critical**: the workload's **newest** backup, or a **protected** backup, was deleted. Prune never
+  does either.
+
+Suspicious deletions raise one alarm per datastore and tenant (Dashboard, alert mailer, chat channels)
+and count in the Zabbix items above. *Reporting → Deleted Backups* lists them per workload. Deleting
+backups is what attackers do before they encrypt production, but also what an admin does to tidy
+up. Check who deleted them (PBS's own auth log), then **Accept deletion** (platform admins; one
+workload or all open ones at once) with a reason. The acceptance is kept in the audit log and can't be
+changed; deletions found later alarm again.
+
+Only a removal between two Collector passes is judged. Anything already gone before the upgrade, or
+before the previous pass, is marked as historic and stays quiet. Retention configured on the PVE side
+(`prune-backups` on a vzdump job or the PBS storage) is not read; keep retention in PBS prune jobs
+(*Backup & maintenance jobs*).
+
+API: `GET /snapshot-removals`, `POST /snapshot-removals/acceptances`,
+`GET /backup-groups/{id}/snapshots?include_removed=true`.
 
 ### Malware scan (YARA)
 

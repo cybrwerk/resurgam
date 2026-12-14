@@ -1300,6 +1300,11 @@ export interface BackupSnapshotOut {
   /** Fingerprint of the key this backup was encrypted with; null if unencrypted. */
   key_fingerprint?: string | null;
   last_synced_at: string;
+  /** PBS's protected flag as last seen (ADR 0040). */
+  protected?: boolean;
+  /** When the Collector found it gone from PBS; only listed with include_removed. */
+  removed_from_pbs_at?: string | null;
+  removal_kind?: string | null;
 }
 
 export type FileEntryType = "file" | "directory" | "symlink" | "other";
@@ -3044,4 +3049,43 @@ export interface TokenAutoExtendCheckOut {
   extension_allowed: boolean;
   max_lifetime_seconds: number | null;
   setup_commands: string[];
+}
+
+// --- Snapshot removals (ADR 0040) ---------------------------------------------------
+
+export type SuspiciousRemovalKind = "newest" | "protected" | "against_retention" | "bulk" | "group_removed";
+
+export interface RemovedBackupOut {
+  snapshot_time: string;
+  removed_at: string;
+  kind: SuspiciousRemovalKind;
+  size_bytes: number | null;
+  accepted: boolean;
+}
+
+export interface SnapshotRemovalAcceptanceOut {
+  reason: string;
+  accepted_by: string | null;
+  accepted_at: string;
+}
+
+export interface WorkloadRemovalsOut {
+  backup_group_id: string;
+  workload_label: string;
+  backup_type: string;
+  namespace: string;
+  datastore_id: string;
+  datastore_name: string;
+  customer_id: string | null;
+  customer_name: string | null;
+  workload_removed: boolean;
+  severity: "critical" | "warning" | null;
+  open_count: number;
+  last_acceptance: SnapshotRemovalAcceptanceOut | null;
+  removals: RemovedBackupOut[];
+}
+
+export interface AcceptSnapshotRemovalsRequest {
+  backup_group_ids: string[];
+  reason: string;
 }

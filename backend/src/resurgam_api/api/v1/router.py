@@ -50,6 +50,7 @@ from resurgam_api.api.v1 import (
     restore_test_plans,
     s3_endpoints,
     setup,
+    snapshot_removals,
     system,
     update_source,
     updates,
@@ -88,6 +89,7 @@ router.include_router(s3_endpoints.router)
 router.include_router(billing.router)
 router.include_router(change_rate.router)
 router.include_router(change_anomalies.router)
+router.include_router(snapshot_removals.router)
 router.include_router(credentials.router)
 router.include_router(users.router)
 router.include_router(users.policy_router)

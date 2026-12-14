@@ -25,6 +25,7 @@ from resurgam_api.db import get_db
 from resurgam_api.errors import ResurgamApiError
 from resurgam_api.inventory.change_anomaly import visible_anomalies
 from resurgam_api.inventory.change_rate import datastore_change_24h
+from resurgam_api.inventory.snapshot_removal import suspicious_removals
 from resurgam_api.inventory.usage import NOT_APPLICABLE_FORECAST, compute_capacity_forecast, load_daily_peaks
 from resurgam_api.lab_setup.pairing import read_ca_certificate
 from resurgam_api.models.datastore import Datastore
@@ -46,6 +47,7 @@ from resurgam_api.schemas.zabbix import (
     ZabbixJobStatusOut,
     ZabbixJobStatusValue,
     ZabbixSetupOut,
+    ZabbixSnapshotRemovalsOut,
 )
 
 router = APIRouter(prefix="/zabbix", tags=["zabbix"])
@@ -302,6 +304,19 @@ def zabbix_change_anomalies(
     return ZabbixChangeAnomaliesOut(
         suspicious_workloads=len(open_),
         critical_workloads=sum(1 for a in open_ if a.severity == "critical"),
+    )
+
+
+@router.get("/snapshot-removals", response_model=ZabbixSnapshotRemovalsOut)
+def zabbix_snapshot_removals(
+    db: Session = Depends(get_db), _user=Depends(_require_platform_admin)
+) -> ZabbixSnapshotRemovalsOut:
+    """Suspicious backup deletion counts for the template's "Deleted backups" items
+    (ADR 0040), from the same computation as GET /snapshot-removals."""
+    open_ = [e for e in suspicious_removals(db, None) if e.severity is not None]
+    return ZabbixSnapshotRemovalsOut(
+        suspicious_workloads=len(open_),
+        critical_workloads=sum(1 for e in open_ if e.severity == "critical"),
     )
 
 

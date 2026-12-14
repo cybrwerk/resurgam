@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from enum import Enum
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint, func
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -207,7 +207,10 @@ class BackupGroup(Base, UUIDPrimaryKeyMixin):
 
 class BackupSnapshot(Base, UUIDPrimaryKeyMixin):
     __tablename__ = "backup_snapshots"
-    __table_args__ = (UniqueConstraint("backup_group_id", "snapshot_time", name="uq_backup_snapshot_identity"),)
+    __table_args__ = (
+        UniqueConstraint("backup_group_id", "snapshot_time", name="uq_backup_snapshot_identity"),
+        Index("ix_backup_snapshots_removal_kind", "removal_kind", postgresql_where=text("removal_kind IS NOT NULL")),
+    )
 
     backup_group_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("backup_groups.id", ondelete="CASCADE"), nullable=False
@@ -232,6 +235,16 @@ class BackupSnapshot(Base, UUIDPrimaryKeyMixin):
     upload_compressed_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     upload_duplicate_chunks: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     upload_stats_state: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # PBS's `protected` flag as last listed (ADR 0040).
+    protected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    # ADR 0040: the Collector found this snapshot gone from PBS (its group still
+    # listed without it, or the whole group gone). Cleared if PBS lists it
+    # again. `removal_kind` is why it went, as far as RESURGAM can tell -- see
+    # `inventory.snapshot_removal.RemovalKind`; the suspicious kinds raise an
+    # alarm until accepted. The row itself is kept: reports and history still
+    # refer to it.
+    removed_from_pbs_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    removal_kind: Mapped[str | None] = mapped_column(String(20), nullable=True)
     last_synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 

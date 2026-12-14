@@ -12,12 +12,14 @@ from resurgam_api.inventory.backup_gaps import compute_guest_gaps, compute_offsi
 from resurgam_api.inventory.change_anomaly import visible_anomalies
 from resurgam_api.inventory.offsite import OffsiteStatus, lag_thresholds, offsite_severity
 from resurgam_api.inventory.protection import evaluate_protection_status
+from resurgam_api.inventory.snapshot_removal import RemovalKind, suspicious_removals
 from resurgam_api.inventory.usage import (
     FORECAST_CRITICAL_DAYS,
     FORECAST_WARNING_DAYS,
     compute_capacity_forecast,
     load_daily_peaks,
 )
+from resurgam_api.inventory.workload_label import workload_label
 from resurgam_api.models.datastore import Datastore
 from resurgam_api.models.encryption_key import EncryptionKey
 from resurgam_api.models.inventory import BackupGroup, BackupSnapshot, ProtectionPolicy, ProtectionStatus
@@ -81,6 +83,10 @@ class AlarmType(str, Enum):
     CHANGE_ANOMALY_CRITICAL = "change_anomaly_critical"
     CHANGE_ANOMALY_WARNING = "change_anomaly_warning"
     YARA_HITS = "yara_hits"
+    # ADR 0040: backups deleted from PBS that prune doesn't explain. One per
+    # datastore and customer, so a deleted namespace doesn't flood the list.
+    SNAPSHOT_REMOVAL_CRITICAL = "snapshot_removal_critical"
+    SNAPSHOT_REMOVAL_WARNING = "snapshot_removal_warning"
     # PVE 9.3 token policy: RESURGAM's API token for a PVE cluster or PBS
     # instance expires in <= 30 / <= 7 days, or has expired. Platform admins only.
     API_TOKEN_EXPIRING_WARNING = "api_token_expiring_warning"
@@ -109,7 +115,7 @@ def _protection_alarms(db: Session, visible: set[uuid.UUID] | None) -> list[Alar
 
     for group in groups:
         policy = db.get(ProtectionPolicy, group.protection_policy_id)
-        snapshot_count = db.query(BackupSnapshot).filter_by(backup_group_id=group.id).count()
+        snapshot_count = db.query(BackupSnapshot).filter_by(backup_group_id=group.id, removed_from_pbs_at=None).count()
         status = evaluate_protection_status(policy, group, snapshot_count)
         if status not in (ProtectionStatus.CRITICAL, ProtectionStatus.WARNING):
             continue
@@ -517,6 +523,56 @@ def _change_anomaly_alarms(db: Session, visible: set[uuid.UUID] | None, now: dat
     return alarms
 
 
+_REMOVAL_PHRASES = {
+    RemovalKind.NEWEST.value: "newest backup deleted",
+    RemovalKind.PROTECTED.value: "protected backup deleted",
+    RemovalKind.AGAINST_RETENTION.value: "deleted although the prune jobs keep it",
+    RemovalKind.BULK.value: "many backups deleted at once",
+    RemovalKind.GROUP_REMOVED.value: "all backups deleted",
+}
+
+
+def _snapshot_removal_alarms(db: Session, visible: set[uuid.UUID] | None) -> list[AlarmOut]:
+    """ADR 0040: one alarm per datastore and customer with suspicious backup
+    deletions not accepted yet."""
+    by_scope: dict[tuple[uuid.UUID, uuid.UUID | None], list] = {}
+    for entry in suspicious_removals(db, visible):
+        if entry.open:
+            by_scope.setdefault((entry.group.datastore_id, entry.customer_id), []).append(entry)
+    if not by_scope:
+        return []
+    names = {d.id: d.name for d in db.query(Datastore).filter(Datastore.id.in_({k[0] for k in by_scope})).all()}
+    alarms: list[AlarmOut] = []
+    for (datastore_id, customer_id), entries in by_scope.items():
+        critical = any(e.severity == "critical" for e in entries)
+        entries.sort(key=lambda e: (e.severity != "critical", workload_label(e.group)))
+        parts = []
+        for entry in entries[:5]:
+            kinds = []
+            for snapshot in entry.open:
+                phrase = _REMOVAL_PHRASES[snapshot.removal_kind]
+                if phrase not in kinds:
+                    kinds.append(phrase)
+            parts.append(f"{workload_label(entry.group)} ({', '.join(kinds)})")
+        more = f" and {_plural(len(entries) - 5, 'more workload')}" if len(entries) > 5 else ""
+        count = sum(len(e.open) for e in entries)
+        alarms.append(
+            AlarmOut(
+                type=(AlarmType.SNAPSHOT_REMOVAL_CRITICAL if critical else AlarmType.SNAPSHOT_REMOVAL_WARNING).value,
+                severity=(AlarmSeverity.CRITICAL if critical else AlarmSeverity.WARNING).value,
+                customer_id=customer_id,
+                message=(
+                    f"Datastore {names.get(datastore_id, '?')}: {_plural(count, 'backup')} deleted on PBS that "
+                    f"prune doesn't explain -- {'; '.join(parts)}{more}. Check who deleted them, or accept the "
+                    "deletion under Deleted backups."
+                ),
+                entity_type="datastore",
+                entity_id=datastore_id,
+            )
+        )
+    return alarms
+
+
 def _yara_alarms(db: Session, visible: set[uuid.UUID] | None) -> list[AlarmOut]:
     """ADR 0036: one critical alarm per workload whose newest scanned backup has
     YARA hits not accepted as false positives."""
@@ -671,6 +727,7 @@ def compute_alarms(db: Session, visible: set[uuid.UUID] | None) -> list[AlarmOut
         + _key_store_alarms(db, visible)
         + _backup_gap_alarms(db, visible, now)
         + _change_anomaly_alarms(db, visible, now)
+        + _snapshot_removal_alarms(db, visible)
         + _yara_alarms(db, visible)
         + _api_token_alarms(db, visible, now)
     )

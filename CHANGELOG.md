@@ -19,6 +19,16 @@ the signed update bundle, where the appliance's Updates page shows it before you
   notifications" address on the tenant's notification form, which never sent anything, has moved into
   this panel and starts switched off. The appliance host gets the PDF libraries the scheduler needs
   (installed by the update). See ADR 0039.
+- **Deleted backups are detected.** RESURGAM now notices every backup that disappears from PBS, not
+  only whole workloads. A removed backup no longer shows up in snapshot lists, restore pickers or the
+  File workspace. Each removal is checked against your PBS prune jobs, replayed with PBS's own
+  algorithm: what prune or a "remove vanished" sync job removes stays quiet. Deleting a workload's
+  newest or a protected backup raises a critical alarm. Deleting backups the prune jobs would have kept,
+  many at once without a prune job, or all of a workload's backups raises a warning. *Reporting →
+  Deleted Backups* lists them; platform admins accept a deliberate deletion with a reason. The Zabbix
+  template (revision 0.3-9) has two new items and triggers; re-import it. Backups already gone before
+  the update raise nothing. Also fixed: when PBS didn't answer the namespace listing, the Collector
+  could mark every namespaced workload as removed. See ADR 0040.
 
 ## 0.3.7
 

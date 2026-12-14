@@ -63,7 +63,8 @@
     "expandSidebar": "Menü ausklappen",
     "menu": "Menü",
     "reportingChangeAnomalies": "Änderungs-Anomalien",
-    "reportingMalwareScan": "Malware-Scan"
+    "reportingMalwareScan": "Malware-Scan",
+    "reportingDeletedBackups": "Gelöschte Backups"
   },
   "common": {
     "loading": "Wird geladen…",
@@ -2763,6 +2764,38 @@
     "thresholdsIntro": "Ab wann ein Backup als verdächtig gilt. Üblich ist der Median der Änderung pro Tag in den 14 Tagen davor.",
     "factor": "Vielfaches der üblichen Änderung",
     "minChangedGib": "Mindeständerung (GiB)"
+  },
+  "deletedBackups": {
+    "title": "Gelöschte Backups",
+    "intro": "Auf PBS gelöschte Backups, die kein Prune erklärt. RESURGAM bemerkt jedes Backup, das auf PBS verschwindet, und spielt die Prune-Jobs von PBS nach, um zu sehen, ob einer davon es entfernt hat. Was Prune oder ein Sync-Job mit \"remove vanished\" entfernt, bleibt still; das hier nicht: das neueste oder ein geschütztes Backup eines Workloads (kritisch -- Prune entfernt beides nie), Backups, die die Prune-Jobs behalten hätten, die Hälfte oder mehr der Backups eines Workloads auf einmal ohne Prune-Job, oder alle Backups eines Workloads (Warnung). Backups löschen ist, was Ransomware und Angreifer vor dem Angriff tun, aber auch, was ein Admin beim Aufräumen tut -- prüfen Sie, wer sie gelöscht hat, und akzeptieren Sie die Löschung dann mit einer Begründung.",
+    "status": "Status",
+    "accepted": "Akzeptiert",
+    "severity": {
+      "critical": "Kritisch",
+      "warning": "Warnung"
+    },
+    "removals": "Gelöschte Backups",
+    "removedAt": "weg seit {{when}}",
+    "workloadGone": "PBS hat kein Backup dieses Workloads mehr.",
+    "kind": {
+      "newest": "neuestes Backup gelöscht",
+      "protected": "geschütztes Backup gelöscht",
+      "against_retention": "gelöscht, obwohl die Prune-Jobs es behalten",
+      "bulk": "mit vielen anderen gelöscht, kein Prune-Job",
+      "group_removed": "mit allen Backups des Workloads gelöscht"
+    },
+    "acceptance": "Akzeptanz",
+    "acceptedBy": "Akzeptiert von {{who}} am {{when}}: {{reason}}",
+    "acceptButton": "Löschung akzeptieren…",
+    "acceptAll": "Alle offenen akzeptieren ({{count}})…",
+    "acceptTitle": "Löschung akzeptieren: {{workload}}",
+    "acceptTitleMany": "Löschungen von {{count}} Workloads akzeptieren",
+    "acceptIntro": "Die bisher gefundenen Löschungen lösen keinen Alarm mehr aus. Später gefundene Löschungen alarmieren wieder. Die Akzeptanz und ihre Begründung bleiben im Audit-Log und lassen sich nicht ändern.",
+    "reason": "Begründung",
+    "reasonPlaceholder": "z. B. VM ausser Betrieb, Ticket 4711",
+    "accept": "Akzeptieren",
+    "none": "Keine verdächtigen Löschungen",
+    "noneHint": "Jedes Backup, das auf PBS verschwunden ist, hat ein Prune-Job entfernt oder ein Sync-Job gespiegelt."
   },
   "yara": {
     "title": "Malware-Scan",

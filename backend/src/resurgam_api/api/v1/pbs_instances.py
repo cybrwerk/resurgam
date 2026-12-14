@@ -498,6 +498,8 @@ def sync_pbs_instance_endpoint(
                 groups_removed=outcome.result.groups_removed,
                 snapshots_created=outcome.result.snapshots_created,
                 snapshots_updated=outcome.result.snapshots_updated,
+                snapshots_removed=outcome.result.snapshots_removed,
+                suspicious_snapshot_removals=outcome.result.suspicious_snapshot_removals,
                 error=outcome.result.error,
             )
             for outcome in result.datastores

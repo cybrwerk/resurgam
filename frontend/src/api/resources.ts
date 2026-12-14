@@ -9,6 +9,7 @@ import {
   uploadRawWithProgress,
 } from "./client";
 import type {
+  AcceptSnapshotRemovalsRequest,
   ChannelTargetIn,
   CreateNotificationChannelRequest,
   NotificationChannelOut,
@@ -198,6 +199,7 @@ import type {
   YaraSettingsBody,
   YaraSettingsOut,
   YaraWorkloadOut,
+  WorkloadRemovalsOut,
 } from "./types";
 
 export const setupApi = {
@@ -905,6 +907,12 @@ export const changeAnomaliesApi = {
     apiRequest<ChangeAnomalyOut>("/change-anomalies/acceptances", { method: "POST", body }),
   updateThresholds: (body: ChangeAnomalyThresholds) =>
     apiRequest<ChangeAnomalyThresholds>("/change-anomalies/thresholds", { method: "PUT", body }),
+};
+
+export const snapshotRemovalsApi = {
+  list: () => apiRequest<WorkloadRemovalsOut[]>("/snapshot-removals"),
+  accept: (body: AcceptSnapshotRemovalsRequest) =>
+    apiRequest<WorkloadRemovalsOut[]>("/snapshot-removals/acceptances", { method: "POST", body }),
 };
 
 export const yaraApi = {
