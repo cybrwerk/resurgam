@@ -23,6 +23,13 @@ from resurgam_api.inventory.offsite import group_filter_allows, map_namespace
 NOW = datetime.now(UTC).replace(microsecond=0)
 
 
+def _lag_approx(hours: float):
+    """The API measures lags against its own clock, not NOW (set at import): the
+    full suite can run minutes later, and lags are rounded to 0.1 h."""
+    elapsed = (datetime.now(UTC) - NOW).total_seconds() / 3600
+    return pytest.approx(hours + elapsed / 2, abs=elapsed / 2 + 0.1)
+
+
 # --- helpers -------------------------------------------------------------------
 
 
@@ -217,7 +224,7 @@ def test_offsite_statuses_for_pulled_copies(client, platform_admin_headers, db_s
     assert offsite["101"]["status"] == "lagging"
     assert offsite["101"]["severity"] == "warning"
     assert offsite["101"]["uncopied_count"] == 2
-    assert offsite["101"]["lag_hours"] == pytest.approx(50, abs=0.1)
+    assert offsite["101"]["lag_hours"] == _lag_approx(50)
 
     assert offsite["102"]["status"] == "missing"
     assert offsite["102"]["severity"] == "critical"
@@ -229,7 +236,7 @@ def test_offsite_statuses_for_pulled_copies(client, platform_admin_headers, db_s
     summary = body["summary"]
     assert summary["offsite_gaps"] == 2
     assert summary["offsite_critical"] == 1
-    assert summary["offsite_max_lag_hours"] == pytest.approx(80, abs=0.1)
+    assert summary["offsite_max_lag_hours"] == _lag_approx(80)
     assert body["thresholds"] == {"offsite_lag_warning_hours": 36, "offsite_lag_critical_hours": 72}
 
 
@@ -252,7 +259,7 @@ def test_offsite_ignores_snapshots_pbs_already_pruned(client, platform_admin_hea
     offsite = _offsite_by_id(client.get("/api/v1/backup-gaps", headers=platform_admin_headers).json())
     assert offsite["100"]["status"] == "ok"
     assert offsite["100"]["uncopied_count"] == 1
-    assert offsite["100"]["lag_hours"] == pytest.approx(6, abs=0.1)
+    assert offsite["100"]["lag_hours"] == _lag_approx(6)
 
 
 def test_offsite_lag_over_critical_threshold(client, platform_admin_headers, db_session, two_sites):
