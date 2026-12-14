@@ -4,6 +4,14 @@ Release notes for RESURGAM appliance releases. One `## <version>` section per re
 first -- `appliance/release/build-bundle.sh` copies the section for the version in `VERSION` into
 the signed update bundle, where the appliance's Updates page shows it before you apply it.
 
+## Unreleased
+
+- **File index on Windows guests (guest agent methods) works with real amounts of data.** Reading the
+  listing back no longer times out after about 120,000 entries. The cause was a 5-second limit per read
+  inside Proxmox VE's guest-agent file read, which a Windows guest agent missed on ~1 MB chunks. The
+  listing is now written in chunks of at most 256 KiB. Tested on PVE 9.3 with a Windows guest:
+  228,660 entries, no timeouts. Needs the lab agent from this release (see ADR 0021).
+
 ## 0.3.7
 
 Chat and webhook notifications, and malware scans of container and host backups. Update from 0.3.5 or

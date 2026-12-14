@@ -36,7 +36,7 @@ def test_build_enumeration_command_linux_with_since():
 def test_build_enumeration_command_linux_chunks_output_via_split():
     command = file_index.build_enumeration_command("l26")
     script = command[2]
-    assert "split -d -a 4" in script
+    assert "split -d -a 4 -C 262144 -" in script
     # The split invocation must come after find's own pipeline, and the
     # manifest (chunk count) must be written last -- the read side relies
     # on the manifest only appearing once every chunk file is complete.
@@ -71,6 +71,43 @@ def test_build_enumeration_command_windows_chunks_output():
     # The manifest write must be the very last statement -- the read
     # side treats its existence as proof every chunk file is closed.
     assert script.rstrip().endswith("'C:\\Windows\\Temp\\resurgam-index-manifest.txt'")
+
+
+def test_chunks_are_bounded_by_bytes_not_rows():
+    """PVE's `agent/file-read` reads in 1 MiB `guest-file-read` calls with a
+    5-second QMP timeout each; a slow Windows guest agent missed it on
+    ~1 MB chunks (ADR 0021). Chunks are therefore capped at 256 KiB."""
+    assert file_index._CHUNK_BYTES == 256 * 1024
+    script = _win_script(file_index.build_enumeration_command("win10"))
+    assert "$chunkBytes = 262144" in script
+    assert "rowCount" not in script
+    # A new chunk starts only when this row would push the current one over
+    # the limit, and never before the first row of a chunk.
+    assert "if ($script:byteCount -gt 0 -and ($script:byteCount + $n) -gt $chunkBytes) { NextChunk }" in script
+    # WriteLine on Windows adds CRLF: two bytes on top of the UTF-8 row.
+    assert "$n = $enc.GetByteCount($line) + 2" in script
+
+
+def test_linux_split_keeps_rows_whole_and_under_the_limit(tmp_path):
+    """Runs the same `split` call on a synthetic listing: no chunk over the
+    limit, no row cut in two, nothing lost."""
+    import shutil
+    import subprocess
+
+    if shutil.which("split") is None:
+        pytest.skip("GNU split not available")
+    rows = [f"f\t{i}\t1700000000.0\t/srv/{'x' * (i % 300)}/file-{i}\n" for i in range(20000)]
+    listing = "".join(rows).encode()
+    subprocess.run(
+        ["split", "-d", "-a", "4", "-C", str(file_index._CHUNK_BYTES), "-", str(tmp_path / "c-")],
+        input=listing,
+        check=True,
+    )
+    chunks = sorted(tmp_path.glob("c-*"))
+    assert len(chunks) > 1
+    assert all(c.stat().st_size <= file_index._CHUNK_BYTES for c in chunks)
+    assert b"".join(c.read_bytes() for c in chunks) == listing
+    assert all(c.read_bytes().endswith(b"\n") for c in chunks)
 
 
 def test_build_enumeration_command_unsupported_ostype_raises():
