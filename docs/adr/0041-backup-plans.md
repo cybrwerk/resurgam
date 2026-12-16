@@ -78,7 +78,8 @@ unmanaged and editable exactly as today (ADR 0023). No migration of existing job
 ### 5. Access
 
 Platform admins create, apply, restore and adopt. Customer admins and viewers see their customer's plans,
-drift and coverage read-only (stage 1). Everything is in the configuration export.
+drift and coverage read-only (stage 1). The configuration export does not carry plans yet (follow-up); the
+jobs themselves stay on PVE/PBS either way.
 
 ## Decisions taken (2026-12-14)
 

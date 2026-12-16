@@ -26,9 +26,17 @@ the signed update bundle, where the appliance's Updates page shows it before you
   newest or a protected backup raises a critical alarm. Deleting backups the prune jobs would have kept,
   many at once without a prune job, or all of a workload's backups raises a warning. *Reporting →
   Deleted Backups* lists them; platform admins accept a deliberate deletion with a reason. The Zabbix
-  template (revision 0.3-9) has two new items and triggers; re-import it. Backups already gone before
+  template has two new items and triggers; re-import it. Backups already gone before
   the update raise nothing. Also fixed: when PBS didn't answer the namespace listing, the Collector
   could mark every namespaced workload as removed. See ADR 0040.
+- **Backup plans (Jobs → Backup Plans).** Define backups in RESURGAM: guests by VMID list, PVE pool or
+  PVE tags (RESURGAM keeps the job's VMID list in line with the tags), schedule, PBS storage and
+  retention. RESURGAM writes a PVE backup job and a PBS prune job on the storage's namespace. Saving
+  writes nothing; the preview shows every field it will write and how many existing backups the new
+  retention would delete, and apply writes exactly that. A managed job changed, deleted or switched off
+  directly on PVE or PBS raises an alarm (critical when the backup job is gone or off); restore
+  RESURGAM's version or adopt the change. Existing PVE jobs can be adopted into a plan without changing
+  them. Zabbix template revision 0.3-10 adds two items. See ADR 0041.
 
 ## 0.3.7
 

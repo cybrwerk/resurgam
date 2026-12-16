@@ -75,6 +75,7 @@ export const NAV_TREE: NavSection[] = [
     labelKey: "nav.jobs",
     icon: CogIcon,
     children: [
+      { labelKey: "nav.jobsBackupPlans", path: "/jobs/plans" },
       { labelKey: "nav.jobsBackup", path: "/jobs/backup" },
       { labelKey: "nav.jobsVerification", path: "/jobs/verification" },
       { labelKey: "nav.jobsPruneGc", path: "/jobs/prune-gc" },
@@ -182,6 +183,7 @@ export const IMPLEMENTED_PATHS = new Set<string>([
   "/backups/vms",
   "/backups/containers",
   "/backups/hosts",
+  "/jobs/plans",
   "/jobs/backup",
   "/jobs/verification",
   "/jobs/prune-gc",

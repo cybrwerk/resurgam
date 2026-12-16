@@ -33,6 +33,9 @@ class AlarmOut(BaseModel):
             "explain: the newest or a protected backup of a workload / backups the prune jobs would have kept, many at "
             "once without a prune job, or all backups of a workload; one per datastore and customer, see "
             "GET /snapshot-removals). "
+            "`backup_plan_drift_critical` / `backup_plan_drift_warning` (a job a RESURGAM backup plan manages was "
+            "changed, deleted or switched off directly on PVE/PBS; critical when the PVE backup job is deleted or "
+            "switched off, so nothing is backed up; one per plan, see GET /backup-plans). "
             "`yara_hits` (the malware scan of a workload's newest scanned backup found YARA hits not accepted as false "
             "positives; one per workload, see GET /yara/workloads). "
             "`api_token_expiring_warning` / `api_token_expiring_critical` / `api_token_expired` (RESURGAM's API token "
@@ -48,6 +51,7 @@ class AlarmOut(BaseModel):
     customer_match_code: str | None = Field(default=None, description="Three-letter short code of `customer_id`.")
     message: str = Field(description="Human-readable description, ready to show.")
     entity_type: str = Field(
-        description="`backup_group`, `datastore`, `restore_plan`, `encryption_key`, `pve_cluster` or `pbs_instance`."
+        description="`backup_group`, `datastore`, `restore_plan`, `encryption_key`, `pve_cluster`, `pbs_instance` or "
+        "`backup_plan`."
     )
     entity_id: UUID = Field(description="ID of the affected entity (of `entity_type`).")

@@ -8,6 +8,7 @@ import { AuditLogPage } from "./pages/AuditLogPage";
 import { AuthCallbackPage } from "./pages/AuthCallbackPage";
 import { BillingPage } from "./pages/BillingPage";
 import { BackupGapsPage } from "./pages/BackupGapsPage";
+import { BackupPlansPage } from "./pages/BackupPlansPage";
 import { ChangeAnomaliesPage } from "./pages/ChangeAnomaliesPage";
 import { DeletedBackupsPage } from "./pages/DeletedBackupsPage";
 import { CapacityTrendsPage } from "./pages/CapacityTrendsPage";
@@ -50,6 +51,7 @@ const PAGE_BY_PATH: Record<string, ReactNode> = {
   "/backups/vms": <ProtectedWorkloadsPage titleKey="nav.backupsVms" backupType="vm" />,
   "/backups/containers": <ProtectedWorkloadsPage titleKey="nav.backupsContainers" backupType="ct" />,
   "/backups/hosts": <ProtectedWorkloadsPage titleKey="nav.backupsHosts" backupType="host" />,
+  "/jobs/plans": <BackupPlansPage />,
   "/jobs/backup": <JobsBackupPage />,
   "/jobs/verification": <JobsVerificationPage />,
   "/jobs/prune-gc": <JobsPruneGcPage />,

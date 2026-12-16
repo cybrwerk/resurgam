@@ -459,6 +459,8 @@ class RemoteGuest:
     # across migrations, restores and backups. `None` on older PVE and for a
     # guest no 9.3 node has written yet.
     uid: str | None = None
+    # PVE tags, from `tags` ("a;b"); empty when the guest has none.
+    tags: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

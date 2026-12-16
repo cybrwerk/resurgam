@@ -87,6 +87,10 @@ class AlarmType(str, Enum):
     # datastore and customer, so a deleted namespace doesn't flood the list.
     SNAPSHOT_REMOVAL_CRITICAL = "snapshot_removal_critical"
     SNAPSHOT_REMOVAL_WARNING = "snapshot_removal_warning"
+    # ADR 0041: a RESURGAM-managed job was changed, deleted or switched off
+    # on PVE/PBS. Critical when the backup job itself is gone or off.
+    BACKUP_PLAN_DRIFT_CRITICAL = "backup_plan_drift_critical"
+    BACKUP_PLAN_DRIFT_WARNING = "backup_plan_drift_warning"
     # PVE 9.3 token policy: RESURGAM's API token for a PVE cluster or PBS
     # instance expires in <= 30 / <= 7 days, or has expired. Platform admins only.
     API_TOKEN_EXPIRING_WARNING = "api_token_expiring_warning"
@@ -573,6 +577,49 @@ def _snapshot_removal_alarms(db: Session, visible: set[uuid.UUID] | None) -> lis
     return alarms
 
 
+_DRIFT_PHRASES = {"missing": "deleted", "disabled": "switched off", "changed": "changed"}
+_JOB_NAMES = {"vzdump": "PVE backup job", "prune": "PBS prune job"}
+
+
+def _backup_plan_alarms(db: Session, visible: set[uuid.UUID] | None) -> list[AlarmOut]:
+    """ADR 0041: one alarm per backup plan whose managed jobs drifted."""
+    from resurgam_api.api.v1.backup_plans import plan_severity
+    from resurgam_api.models.backup_plan import BackupPlan, BackupPlanJob
+
+    drifted = db.query(BackupPlanJob).filter(BackupPlanJob.drift_state.isnot(None)).all()
+    by_plan: dict[uuid.UUID, list[BackupPlanJob]] = {}
+    for job in drifted:
+        by_plan.setdefault(job.plan_id, []).append(job)
+    alarms = []
+    for plan_id, jobs in by_plan.items():
+        plan = db.get(BackupPlan, plan_id)
+        if plan is None or (visible is not None and plan.customer_id not in visible):
+            continue
+        critical = plan_severity(jobs) == "critical"
+        parts = []
+        for job in sorted(jobs, key=lambda j: j.kind, reverse=True):
+            what = _DRIFT_PHRASES[job.drift_state]
+            fields = ", ".join(d["field"] for d in job.drift or [])
+            parts.append(
+                f"{_JOB_NAMES[job.kind]} {job.remote_id} {what}"
+                + (f" ({fields})" if fields and job.drift_state == "changed" else "")
+            )
+        alarms.append(
+            AlarmOut(
+                type=(AlarmType.BACKUP_PLAN_DRIFT_CRITICAL if critical else AlarmType.BACKUP_PLAN_DRIFT_WARNING).value,
+                severity=(AlarmSeverity.CRITICAL if critical else AlarmSeverity.WARNING).value,
+                customer_id=plan.customer_id,
+                message=(
+                    f"Backup plan {plan.name}: {'; '.join(parts)} on PVE/PBS, outside RESURGAM. "
+                    "Restore RESURGAM's version or adopt the change under Jobs -> Backup Plans."
+                ),
+                entity_type="backup_plan",
+                entity_id=plan.id,
+            )
+        )
+    return alarms
+
+
 def _yara_alarms(db: Session, visible: set[uuid.UUID] | None) -> list[AlarmOut]:
     """ADR 0036: one critical alarm per workload whose newest scanned backup has
     YARA hits not accepted as false positives."""
@@ -728,6 +775,7 @@ def compute_alarms(db: Session, visible: set[uuid.UUID] | None) -> list[AlarmOut
         + _backup_gap_alarms(db, visible, now)
         + _change_anomaly_alarms(db, visible, now)
         + _snapshot_removal_alarms(db, visible)
+        + _backup_plan_alarms(db, visible)
         + _yara_alarms(db, visible)
         + _api_token_alarms(db, visible, now)
     )

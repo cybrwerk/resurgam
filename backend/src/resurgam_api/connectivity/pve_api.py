@@ -1,3 +1,4 @@
+import re
 from urllib.parse import quote
 
 from resurgam_api.connectivity._http import request_json
@@ -220,6 +221,15 @@ def list_storages(
     return StorageListResult(reachable=True, storages=storages)
 
 
+def parse_tags(raw: object) -> tuple[str, ...]:
+    """PVE's guest `tags`: `/cluster/resources` returns them `;`-separated
+    (checked live on PVE 9.3.1, 2026-12-14); PVE also accepts `,` and spaces
+    when they are set. Lower-cased like PVE stores them, empty parts dropped."""
+    if not isinstance(raw, str):
+        return ()
+    return tuple(sorted({t.strip().lower() for t in re.split(r"[;,\s]+", raw) if t.strip()}))
+
+
 def list_guests(host: str, port: int, trust: TrustConfig, token: str, timeout: float = 5.0) -> GuestListResult:
     """List every VM/CT cluster-wide via `GET /cluster/resources?type=vm`
     — cluster-wide, not per-node, since VMID uniqueness is cluster-wide in
@@ -239,6 +249,7 @@ def list_guests(host: str, port: int, trust: TrustConfig, token: str, timeout: f
                 name=entry.get("name"),
                 status=entry.get("status"),
                 uid=entry["uid"] if isinstance(entry.get("uid"), str) else None,
+                tags=parse_tags(entry.get("tags")),
             )
             for entry in data
         ]
@@ -314,6 +325,33 @@ def list_vzdump_jobs(host: str, port: int, trust: TrustConfig, token: str, timeo
         return VzdumpJobListResult(reachable=False, error=f"unexpected response shape: {exc}")
 
     return VzdumpJobListResult(reachable=True, jobs=jobs)
+
+
+def list_vzdump_jobs_raw(
+    host: str, port: int, trust: TrustConfig, token: str, timeout: float = 5.0
+) -> tuple[list[dict] | None, str | None]:
+    """`GET /cluster/backup` as PVE returns it, for comparing a managed job
+    field by field (ADR 0041) -- `VzdumpJob` drops fields such as
+    `prune-backups: keep-all`. Returns (jobs, None) or (None, error)."""
+    data, error = _get_data(host, port, trust, token, CLUSTER_BACKUP_PATH, timeout)
+    if error is not None:
+        return None, error
+    if not isinstance(data, list) or not all(isinstance(e, dict) and "id" in e for e in data):
+        return None, "unexpected response shape"
+    return data, None
+
+
+def get_storage_config(
+    host: str, port: int, trust: TrustConfig, token: str, storage: str, timeout: float = 5.0
+) -> tuple[dict | None, str | None]:
+    """`GET /storage/{storage}`: one storage.cfg entry (for a `pbs` storage:
+    `server`, `datastore`, `namespace`). Returns (config, None) or (None, error)."""
+    data, error = _get_data(host, port, trust, token, f"{STORAGE_CONFIG_PATH}/{storage}", timeout)
+    if error is not None:
+        return None, error
+    if not isinstance(data, dict):
+        return None, "unexpected response shape"
+    return data, None
 
 
 def list_not_backed_up_guests(
@@ -448,6 +486,17 @@ def create_vzdump_job(host: str, port: int, trust: TrustConfig, token: str, time
         raise ValueError("create_vzdump_job requires job.id to be set")
     payload = _vzdump_job_payload(job)
     _, error = _post_data(host, port, trust, token, CLUSTER_BACKUP_PATH, timeout, data=payload)
+    if error is not None:
+        raise PveWriteError(error)
+
+
+def create_vzdump_job_config(
+    host: str, port: int, trust: TrustConfig, token: str, timeout: float, *, job_id: str, config: dict
+) -> None:
+    """`POST /cluster/backup` with a configuration already in PVE's wire field
+    names (a backup plan's rendering, ADR 0041). `job_id` is sent explicitly,
+    see `create_vzdump_job`."""
+    _, error = _post_data(host, port, trust, token, CLUSTER_BACKUP_PATH, timeout, data={"id": job_id, **config})
     if error is not None:
         raise PveWriteError(error)
 
