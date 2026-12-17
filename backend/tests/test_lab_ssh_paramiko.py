@@ -41,8 +41,25 @@ class _Server(paramiko.ServerInterface):
 
     def check_channel_exec_request(self, channel, command):
         self.events.append(("exec", command.decode()))
+        # paramiko accepts the exec (CHANNEL_SUCCESS) only after this method
+        # returns, from this transport thread. Like a real sshd, reply only once
+        # that went out -- otherwise the close can overtake it on a busy machine
+        # and the client sees "Channel closed".
+        accepted = threading.Event()
+        transport = channel.get_transport()
+        send = transport._send_user_message
+        transport_thread = threading.get_ident()
+
+        def send_and_mark(message):
+            send(message)
+            if threading.get_ident() == transport_thread:
+                transport._send_user_message = send
+                accepted.set()
+
+        transport._send_user_message = send_and_mark
 
         def reply():
+            accepted.wait(10)
             if command == b"id -u":
                 channel.sendall(b"0\n")
                 status = 0
