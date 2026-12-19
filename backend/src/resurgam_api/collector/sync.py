@@ -987,8 +987,8 @@ def sync_instance_sync_jobs(db: Session, settings: Settings, instance: PbsInstan
             existing.schedule = job.schedule
             existing.remove_vanished = job.remove_vanished
             existing.comment = job.comment
-            for field, value in copy_fields.items():
-                setattr(existing, field, value)
+            for name, value in copy_fields.items():
+                setattr(existing, name, value)
             existing.last_synced_at = now
             updated += 1
 
