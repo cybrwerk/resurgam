@@ -342,6 +342,7 @@ appliance's address already filled in, and lists every value to enter in Zabbix.
 | Each PBS × task type (discovered: backup, verify, prune, garbage_collection, sync) | status of the newest task, time since it started | "Last … task failed" (average), "Last … task ended with warnings" (warning), "No … task for too long" > `{$RESURGAM.JOB.AGE.MAX}` (warning) |
 | 3-2-1 gaps | guests in no backup job, offsite copy gaps, critical offsite gaps, largest offsite lag (hours; -1 = no copy expected) | "PVE guests without a backup job" > `{$RESURGAM.GAPS.UNPROTECTED.MAX}` (warning), "Workloads without a current offsite copy" > 0 (warning), "Offsite copies missing or far behind" > 0 (high). Same counting as *3-2-1 gaps*; accepted gaps are not counted |
 | Change anomalies | workloads with unusual backup changes, of them critical (both signals) | "Workloads with unusual backup changes" > 0 (warning), "Possible ransomware: backups changed and no longer compress" > 0 (high). Accepted backups are not counted |
+| Backup plans | plans with drift, of them critical (backup job deleted or off) | "Backup jobs changed outside RESURGAM" > 0 (warning), "Managed backup jobs deleted or switched off" > 0 (high) |
 | Deleted backups | workloads with backups deleted outside retention, of them critical (newest or protected backup) | "Backups deleted outside retention" > 0 (warning), "Newest or protected backups deleted" > 0 (high). Accepted deletions are not counted |
 | Malware scan | workloads whose newest scanned backup has open YARA hits, failed scans (24 h), queued scans | "Malware found in backups" > 0 (high), "Malware scans failed" > 0 (warning). Accepted hits are not counted |
 | API tokens (hourly) | PVE clusters and PBS instances whose API token has expired, expires within 7 days, within 30 days | "API token expired" > 0 (high), "API token expires within 7 days" > 0 (average), "API token expires within 30 days" > 0 (warning). Tokens without a known expiry date are not counted; see *API token expiry* |
@@ -543,6 +544,40 @@ volume signal. Slow ransomware that encrypts a little each day stays below the f
 signals (renamed files, new extensions) are planned as a second stage.
 
 API: `GET /change-anomalies`, `POST /change-anomalies/acceptances`, `PUT /change-anomalies/thresholds`.
+
+### Backup plans: RESURGAM-managed backup jobs
+
+*Jobs → Backup Plans* (design: ADR 0041) defines backups in RESURGAM: which guests, when, to which PBS
+storage, and how long they are kept. RESURGAM writes each plan as a **PVE backup job** and a **PBS prune
+job** on the storage's namespace, then checks at every Collector pass that both still match.
+
+- **Guests**: a fixed VMID list, a PVE pool (PVE resolves it at backup time), **PVE tags** (a guest with
+  any of the plan's tags), or all guests (optionally on one node, minus exclusions). PVE backup jobs
+  can't select by tag, so for a tag plan RESURGAM rewrites the job's VMID list itself when tags change.
+  It does so only while nobody changed that list on PVE, and never writes an empty list.
+- **Retention** lives only in the PBS prune job (`max-depth 0`, just this namespace). The PVE job gets
+  `prune-backups keep-all=1`, so PVE never prunes on its own. One namespace has one retention: a
+  second plan on it with another retention, or a hand-made prune job on it, blocks apply. Give each
+  tenant or plan its own namespace (its own PVE storage).
+- **Saving writes nothing.** *Preview & apply* reads PVE and PBS and shows every job that will be
+  created, changed or deleted, field by field. When the retention changes it also shows how many
+  existing backups the next prune would delete (PBS's own algorithm), and that has to be confirmed.
+  Apply writes exactly what the preview showed; if PVE, PBS or the plan changed in between, it
+  refuses and asks for a new preview.
+- **Drift**: a job changed, deleted or switched off directly on PVE or PBS raises an alarm (critical
+  when the backup job is deleted or off, because then nothing is backed up). On the plan you see the
+  fields and choose **Restore RESURGAM's version** or **Adopt the change**. A job switched off for a
+  limited time (Jobs → Backup → disable for a set time) is not drift.
+- **Adopt existing job**: builds a plan from a PVE backup job, and from the PBS prune job on its
+  namespace if there is exactly one, without changing anything. What the plan sets differently (its
+  comment, retention moved out of the PVE job) appears as pending changes in the next preview.
+- **Protection Policy**: guests a plan backs up get the plan's policy, unless they already have one.
+- **Deleting a plan** leaves its jobs running as ordinary jobs, unless you tick to delete them too.
+  Backups are never touched. Jobs outside any plan stay editable as before.
+
+Platform admins create, apply and fix drift; tenant users see their plans read-only. Plans are not in
+the configuration export yet. API: `/backup-plans` (list, create, change, delete, `preview`, `apply`,
+`adopt`, `jobs/{kind}/restore`, `jobs/{kind}/adopt-live`); Zabbix: `GET /zabbix/backup-plans`.
 
 ### Deleted backups: removals prune doesn't explain
 

@@ -29,7 +29,7 @@ zabbix_export:
         {$RESURGAM.GAPS.UNPROTECTED.MAX}. The offsite lag thresholds are set in RESURGAM (3-2-1 Gaps page).
       vendor:
         name: RESURGAM
-        version: 0.3-9
+        version: 0.3-10
       groups:
         - name: Templates/Applications
       items:
@@ -355,6 +355,77 @@ zabbix_export:
               tags:
                 - tag: scope
                   value: security
+        - uuid: fbd4ad82b0914db78342bcdec4f7e3f9
+          name: 'Get backup plans'
+          type: HTTP_AGENT
+          key: resurgam.backup_plans
+          delay: 5m
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'GET /api/v1/zabbix/backup-plans: how many RESURGAM backup plans have a job changed, deleted or switched off on PVE/PBS. The backup plan items take their values from here.'
+          url: '{$RESURGAM.URL}/api/v1/zabbix/backup-plans'
+          headers:
+            - name: Authorization
+              value: 'Bearer {$RESURGAM.TOKEN}'
+          tags:
+            - tag: component
+              value: raw
+        - uuid: fdbfec24b4c5458a82a45cd30a2c6689
+          name: 'Backup plans: With drift'
+          type: DEPENDENT
+          key: resurgam.plans.drifted
+          delay: '0'
+          value_type: UNSIGNED
+          description: 'Backup plans whose PVE backup job or PBS prune job was changed, deleted or switched off outside RESURGAM.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.drifted_plans
+          master_item:
+            key: resurgam.backup_plans
+          tags:
+            - tag: component
+              value: jobs
+          triggers:
+            - uuid: 6184b5bfa0ed48ffae5426ddec91f430
+              expression: 'last(/RESURGAM by HTTP/resurgam.plans.drifted)>0'
+              name: 'RESURGAM: Backup jobs changed outside RESURGAM'
+              event_name: 'RESURGAM: {ITEM.LASTVALUE1} backup plans with jobs changed on PVE/PBS'
+              priority: WARNING
+              description: 'A job a RESURGAM backup plan manages was changed directly on PVE or PBS. RESURGAM -> Jobs -> Backup Plans shows the fields; restore RESURGAM''s version or adopt the change.'
+              dependencies:
+                - name: 'RESURGAM: Managed backup jobs deleted or switched off'
+                  expression: 'last(/RESURGAM by HTTP/resurgam.plans.critical)>0'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: cf9426bc252048d9bf1322d32fdc908d
+          name: 'Backup plans: Backup job deleted or off'
+          type: DEPENDENT
+          key: resurgam.plans.critical
+          delay: '0'
+          value_type: UNSIGNED
+          description: 'Of those, plans whose PVE backup job was deleted or switched off -- their guests are not backed up.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.critical_plans
+          master_item:
+            key: resurgam.backup_plans
+          tags:
+            - tag: component
+              value: jobs
+          triggers:
+            - uuid: 6de4febc6fe54413aca966b84ae34938
+              expression: 'last(/RESURGAM by HTTP/resurgam.plans.critical)>0'
+              name: 'RESURGAM: Managed backup jobs deleted or switched off'
+              event_name: 'RESURGAM: backup jobs of {ITEM.LASTVALUE1} plans deleted or switched off'
+              priority: HIGH
+              description: 'The PVE backup job of a RESURGAM backup plan was deleted or switched off outside RESURGAM; its guests are not backed up. Restore it under Jobs -> Backup Plans.'
+              tags:
+                - tag: scope
+                  value: availability
         - uuid: bebae0e9951245529ac37f77931097f5
           name: 'Get malware scans'
           type: HTTP_AGENT

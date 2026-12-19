@@ -37,6 +37,7 @@ from resurgam_api.schemas.yara import ZabbixYaraOut
 from resurgam_api.schemas.zabbix import (
     ZabbixApiTokensOut,
     ZabbixBackupGapsOut,
+    ZabbixBackupPlansOut,
     ZabbixChangeAnomaliesOut,
     ZabbixDatastoreDiscoveryEntry,
     ZabbixDatastoreDiscoveryOut,
@@ -304,6 +305,22 @@ def zabbix_change_anomalies(
     return ZabbixChangeAnomaliesOut(
         suspicious_workloads=len(open_),
         critical_workloads=sum(1 for a in open_ if a.severity == "critical"),
+    )
+
+
+@router.get("/backup-plans", response_model=ZabbixBackupPlansOut)
+def zabbix_backup_plans(db: Session = Depends(get_db), _user=Depends(_require_platform_admin)) -> ZabbixBackupPlansOut:
+    """Backup plan drift counts for the template's "Backup plans" items (ADR 0041),
+    from the same drift state as the `backup_plan_drift_*` alarms."""
+    from resurgam_api.api.v1.backup_plans import plan_severity
+    from resurgam_api.models.backup_plan import BackupPlanJob
+
+    by_plan: dict = {}
+    for job in db.query(BackupPlanJob).filter(BackupPlanJob.drift_state.isnot(None)).all():
+        by_plan.setdefault(job.plan_id, []).append(job)
+    severities = [plan_severity(jobs) for jobs in by_plan.values()]
+    return ZabbixBackupPlansOut(
+        drifted_plans=len(severities), critical_plans=sum(1 for s in severities if s == "critical")
     )
 
 

@@ -64,6 +64,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from resurgam_api.alert_mailer import ALERT_MAILER_INTERVAL_SECONDS, run_alert_mailer
+from resurgam_api.backup_plans.service import run_due_backup_plan_checks
 from resurgam_api.collector.backup_gaps import run_due_backup_gap_checks
 from resurgam_api.collector.heartbeat import (
     HEARTBEAT_INTERVAL_MINUTES,
@@ -151,6 +152,14 @@ def run_tick(db: Session, settings) -> None:
     except Exception:
         db.rollback()
         logger.exception("collector scheduler: backup gap check failed")
+
+    try:
+        # ADR 0041: drift, tag selection and coverage of backup plans, same
+        # interval. Isolated per plan inside.
+        run_due_backup_plan_checks(db, settings, interval_minutes)
+    except Exception:
+        db.rollback()
+        logger.exception("collector scheduler: backup plan check failed")
 
     for instance in due:
         instance_id = instance.id

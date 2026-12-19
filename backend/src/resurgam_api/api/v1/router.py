@@ -8,6 +8,7 @@ from resurgam_api.api.v1 import (
     audit,
     auth,
     backup_gaps,
+    backup_plans,
     billing,
     branding,
     change_anomalies,
@@ -90,6 +91,7 @@ router.include_router(billing.router)
 router.include_router(change_rate.router)
 router.include_router(change_anomalies.router)
 router.include_router(snapshot_removals.router)
+router.include_router(backup_plans.router)
 router.include_router(credentials.router)
 router.include_router(users.router)
 router.include_router(users.policy_router)

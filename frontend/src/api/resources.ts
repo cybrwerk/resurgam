@@ -9,6 +9,11 @@ import {
   uploadRawWithProgress,
 } from "./client";
 import type {
+  AdoptBackupJobRequest,
+  BackupPlanIn,
+  BackupPlanOut,
+  BackupPlanPreviewOut,
+  CreateBackupPlanRequest,
   AcceptSnapshotRemovalsRequest,
   ChannelTargetIn,
   CreateNotificationChannelRequest,
@@ -907,6 +912,23 @@ export const changeAnomaliesApi = {
     apiRequest<ChangeAnomalyOut>("/change-anomalies/acceptances", { method: "POST", body }),
   updateThresholds: (body: ChangeAnomalyThresholds) =>
     apiRequest<ChangeAnomalyThresholds>("/change-anomalies/thresholds", { method: "PUT", body }),
+};
+
+export const backupPlansApi = {
+  list: () => apiRequest<BackupPlanOut[]>("/backup-plans"),
+  get: (id: string) => apiRequest<BackupPlanOut>(`/backup-plans/${id}`),
+  create: (body: CreateBackupPlanRequest) => apiRequest<BackupPlanOut>("/backup-plans", { method: "POST", body }),
+  update: (id: string, body: BackupPlanIn) => apiRequest<BackupPlanOut>(`/backup-plans/${id}`, { method: "PUT", body }),
+  remove: (id: string, removeJobs: boolean) =>
+    apiRequest<void>(`/backup-plans/${id}?remove_jobs=${removeJobs}`, { method: "DELETE" }),
+  preview: (id: string) => apiRequest<BackupPlanPreviewOut>(`/backup-plans/${id}/preview`),
+  apply: (id: string, previewHash: string) =>
+    apiRequest<BackupPlanPreviewOut>(`/backup-plans/${id}/apply`, { method: "POST", body: { preview_hash: previewHash } }),
+  adopt: (body: AdoptBackupJobRequest) => apiRequest<BackupPlanOut>("/backup-plans/adopt", { method: "POST", body }),
+  restoreJob: (id: string, kind: string) =>
+    apiRequest<BackupPlanOut>(`/backup-plans/${id}/jobs/${kind}/restore`, { method: "POST" }),
+  adoptLive: (id: string, kind: string) =>
+    apiRequest<BackupPlanOut>(`/backup-plans/${id}/jobs/${kind}/adopt-live`, { method: "POST" }),
 };
 
 export const snapshotRemovalsApi = {

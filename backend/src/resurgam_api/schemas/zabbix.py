@@ -185,6 +185,15 @@ class ZabbixChangeAnomaliesOut(BaseModel):
     critical_workloads: int = Field(description="Of those, workloads where both signals fired (possible ransomware).")
 
 
+class ZabbixBackupPlansOut(BaseModel):
+    """Backup plan drift counts (ADR 0041) in one payload -- a single Zabbix master item."""
+
+    drifted_plans: int = Field(description="Backup plans with a job changed, deleted or switched off on PVE/PBS.")
+    critical_plans: int = Field(
+        description="Of those, plans whose PVE backup job is deleted or switched off -- nothing is backed up."
+    )
+
+
 class ZabbixSnapshotRemovalsOut(BaseModel):
     """Suspicious backup deletion counts (ADR 0040) in one payload -- a single
     Zabbix master item. Accepted deletions are not counted."""

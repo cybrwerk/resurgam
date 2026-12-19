@@ -1121,6 +1121,7 @@ def create_prune_job(host: str, port: int, trust: TrustConfig, token: str, timeo
         "keep-yearly": job.keep_yearly,
         "disable": 1 if job.disable else None,
         "comment": job.comment,
+        "max-depth": job.max_depth,
     }
     payload = {key: value for key, value in payload.items() if value is not None}
     _, error = _post_data(host, port, trust, token, PRUNE_CONFIG_PATH, timeout, data=payload)
@@ -1133,7 +1134,18 @@ def create_prune_job(host: str, port: int, trust: TrustConfig, token: str, timeo
 # RESURGAM edits. `schedule` is NOT in PBS's enum: a prune job always
 # needs one.
 PRUNE_JOB_DELETABLE = frozenset(
-    {"comment", "disable", "ns", "keep-last", "keep-hourly", "keep-daily", "keep-weekly", "keep-monthly", "keep-yearly"}
+    {
+        "comment",
+        "disable",
+        "ns",
+        "keep-last",
+        "keep-hourly",
+        "keep-daily",
+        "keep-weekly",
+        "keep-monthly",
+        "keep-yearly",
+        "max-depth",
+    }
 )
 
 

@@ -3089,3 +3089,104 @@ export interface AcceptSnapshotRemovalsRequest {
   backup_group_ids: string[];
   reason: string;
 }
+
+// --- Backup plans (ADR 0041) ------------------------------------------------------
+
+export type BackupPlanSelectionMode = "vmids" | "pool" | "tags" | "all";
+
+export interface BackupPlanIn {
+  name: string;
+  description: string | null;
+  pve_cluster_id: string;
+  selection_mode: BackupPlanSelectionMode;
+  vmids: number[];
+  pool: string | null;
+  tags: string[];
+  node: string | null;
+  exclude_vmids: number[];
+  schedule: string;
+  storage: string;
+  mode: "snapshot" | "suspend" | "stop";
+  notes_template: string;
+  mailnotification: "always" | "failure" | null;
+  mailto: string | null;
+  enabled: boolean;
+  keep_last: number | null;
+  keep_hourly: number | null;
+  keep_daily: number | null;
+  keep_weekly: number | null;
+  keep_monthly: number | null;
+  keep_yearly: number | null;
+  prune_schedule: string;
+  protection_policy_id: string | null;
+}
+
+export interface CreateBackupPlanRequest extends BackupPlanIn {
+  customer_id: string;
+}
+
+export interface FieldDiffOut {
+  field: string;
+  expected: string | null;
+  actual: string | null;
+}
+
+export type BackupPlanJobKind = "vzdump" | "prune";
+export type DriftState = "changed" | "missing" | "disabled";
+
+export interface ManagedJobOut {
+  kind: BackupPlanJobKind;
+  remote_id: string;
+  applied_at: string;
+  drift_state: DriftState | null;
+  drift: FieldDiffOut[];
+  drift_since: string | null;
+}
+
+export interface BackupPlanOut extends BackupPlanIn {
+  id: string;
+  customer_id: string;
+  customer_name: string | null;
+  pve_cluster_name: string | null;
+  datastore_id: string | null;
+  datastore_name: string | null;
+  namespace: string;
+  status: "draft" | "applied" | "drift";
+  severity: "critical" | "warning" | null;
+  applied_at: string | null;
+  checked_at: string | null;
+  check_error: string | null;
+  covered_vmids: number[];
+  jobs: ManagedJobOut[];
+}
+
+export interface JobPreviewOut {
+  kind: BackupPlanJobKind;
+  remote_id: string;
+  action: "create" | "update" | "delete" | "none";
+  changes: FieldDiffOut[];
+  drift_state: DriftState | null;
+}
+
+export interface BackupPlanPreviewOut {
+  preview_hash: string;
+  jobs: JobPreviewOut[];
+  covered_vmids: number[];
+  conflicts: string[];
+  warnings: string[];
+  retention: {
+    workloads: number;
+    backups: number;
+    removed: number;
+    per_workload: { workload: string; kept: number; removed: number }[];
+  } | null;
+  can_apply: boolean;
+}
+
+export interface AdoptBackupJobRequest {
+  pve_cluster_id: string;
+  job_id: string;
+  customer_id: string;
+  name: string;
+  protection_policy_id: string | null;
+}
