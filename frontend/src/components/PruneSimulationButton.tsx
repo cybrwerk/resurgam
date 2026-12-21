@@ -92,7 +92,10 @@ export function PruneSimulationButton({
 
   const results = useMemo(() => {
     if (!snapshotsQuery.data) return null;
-    return simulatePrune(snapshotsQuery.data.map((s) => new Date(s.snapshot_time)), keepOptions);
+    return simulatePrune(
+      snapshotsQuery.data.map((s) => ({ timestamp: new Date(s.snapshot_time), protected: s.protected ?? false })),
+      keepOptions,
+    );
   }, [snapshotsQuery.data, keepOptions]);
 
   return (

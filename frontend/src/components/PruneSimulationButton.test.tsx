@@ -92,7 +92,7 @@ describe("PruneSimulationButton", () => {
     expect(within(dialog).getByText("1 would be pruned")).toBeInTheDocument();
   });
 
-  it("warns when no keep option would retain anything", async () => {
+  it("explains that PBS keeps everything when no keep option is set", async () => {
     vi.mocked(datastoresApi.backupGroups).mockResolvedValue([GROUP]);
     vi.mocked(inventoryApi.snapshots).mockResolvedValue([snapshot({ id: "s1" })]);
     const user = userEvent.setup();
@@ -104,7 +104,9 @@ describe("PruneSimulationButton", () => {
     await user.selectOptions(within(dialog).getByLabelText("Preview against"), "group-1");
 
     await waitFor(() =>
-      expect(within(dialog).getByText("No keep option would retain anything -- every snapshot would be pruned.")).toBeInTheDocument(),
+      expect(
+        within(dialog).getByText("No keep option is set: PBS keeps every backup. Set at least one keep option to prune."),
+      ).toBeInTheDocument(),
     );
   });
 });
