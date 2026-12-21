@@ -4,7 +4,12 @@ Release notes for RESURGAM appliance releases. One `## <version>` section per re
 first -- `appliance/release/build-bundle.sh` copies the section for the version in `VERSION` into
 the signed update bundle, where the appliance's Updates page shows it before you apply it.
 
-## Unreleased
+## 0.3.8
+
+Backup plans managed by RESURGAM, detection of deleted backups, scheduled report mails and a File Index
+fix for Windows guests. Update from 0.3.7 in System Settings -> Updates (upload the bundle, or let the
+update source find it on GitHub). Then update the lab agent on the lab node (Windows file indexing fix)
+and re-import the Zabbix template (revision 0.3-10).
 
 - **File index on Windows guests (guest agent methods) works with real amounts of data.** Reading the
   listing back no longer times out after about 120,000 entries. The cause was a 5-second limit per read
