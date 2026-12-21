@@ -34,6 +34,7 @@ from resurgam_api.config import Settings
 from resurgam_api.connectivity.token_format import TOKEN_ID_RE, token_id_from_stored, token_secret_missing
 from resurgam_api.errors import ResurgamApiError
 from resurgam_api.models.application_group import ApplicationGroup, ApplicationGroupMember
+from resurgam_api.models.backup_plan import BackupPlan, BackupPlanJob
 from resurgam_api.models.billing import PricingPlan
 from resurgam_api.models.branding_settings import BrandingSettings
 from resurgam_api.models.customer_file_index_settings import CustomerFileIndexSettings
@@ -59,6 +60,7 @@ from resurgam_api.models.tenancy import Customer
 from resurgam_api.models.update_source import UpdateSourceSettings
 from resurgam_api.schemas.config_backup import (
     BackupGroupRef,
+    BackupPlanJobEntry,
     ConfigBackupDocument,
     ConfigImportItem,
     ConfigImportResult,
@@ -87,6 +89,7 @@ SECTION_ORDER = (
     "protection_policies",
     "pricing_plans",
     "notification_channels",
+    "backup_plans",
     "users",
     "backup_group_settings",
     "application_groups",
@@ -868,6 +871,118 @@ def _import_notification_channels(ctx: _Ctx, doc: ConfigBackupDocument) -> None:
             )
 
 
+# --- backup plans -------------------------------------------------------------------
+
+
+def _import_backup_plans(ctx: _Ctx, doc: ConfigBackupDocument) -> None:
+    """Plans keep the ids of the PVE/PBS jobs they manage, so an imported plan
+    takes over its existing jobs instead of creating a second pair at the next
+    apply (ADR 0041). Job links an existing plan already has stay as they are.
+    Drift and check state are not imported: the next check recomputes them."""
+    for entry in doc.sections.backup_plans:
+        key = f"{entry.customer_slug}/{entry.name}"
+        customer = _customer(ctx, entry.customer_slug)
+        if customer is None:
+            ctx.record("backup_plans", key, "conflict", f"customer '{entry.customer_slug}' not found")
+            continue
+        cluster, reason = _safe(_pve, ctx, entry.pve_cluster)
+        if cluster is None:
+            reason = reason or f"PVE cluster {_conn_key(entry.pve_cluster.host, entry.pve_cluster.port)} not found"
+            ctx.record("backup_plans", key, "conflict", reason)
+            continue
+        jobs: list[tuple[BackupPlanJobEntry, uuid.UUID | None]] = []
+        problem = None
+        for job in entry.jobs:
+            pbs_id = None
+            if job.kind == "prune":
+                instance, _ = _safe(_pbs, ctx, job.pbs_instance)
+                if instance is None:
+                    problem = f"PBS of prune job {job.remote_id} not found"
+                    break
+                pbs_id = instance.id
+            jobs.append((job, pbs_id))
+        if problem:
+            ctx.record("backup_plans", key, "conflict", problem)
+            continue
+        row = ctx.db.query(BackupPlan).filter_by(customer_id=customer.id, name=entry.name).one_or_none()
+        taken = _jobs_taken_by_other_plans(ctx, row, cluster.id, jobs)
+        if taken:
+            ctx.record("backup_plans", key, "conflict", f"{taken} already belongs to another plan")
+            continue
+        policy = None
+        if entry.protection_policy is not None:
+            owner = _customer(ctx, entry.protection_policy.customer_slug)
+            policy = (
+                ctx.db.query(ProtectionPolicy)
+                .filter_by(customer_id=owner.id, name=entry.protection_policy.name)
+                .first()
+                if owner
+                else None
+            )
+        try:
+            datastore = _datastore(ctx, entry.datastore)
+        except _Ambiguous:
+            datastore = None
+        values = entry.model_dump(
+            exclude={"customer_slug", "name", "pve_cluster", "datastore", "protection_policy", "jobs"}
+        )
+        values.update(
+            pve_cluster_id=cluster.id,
+            datastore_id=datastore.id if datastore else None,
+            protection_policy_id=policy.id if policy else None,
+        )
+        if row is None:
+            row = BackupPlan(customer_id=customer.id, name=entry.name, **values)
+            ctx.db.add(row)
+            ctx.db.flush()
+            ctx.record("backup_plans", key, "create")
+            existing_kinds: set[str] = set()
+        else:
+            changed = _assign(row, values)
+            ctx.record(
+                "backup_plans", key, "update" if changed else "skip", _changed_reason(changed) if changed else None
+            )
+            existing_kinds = {job.kind for job in ctx.db.query(BackupPlanJob).filter_by(plan_id=row.id).all()}
+        for job, pbs_id in jobs:
+            if job.kind in existing_kinds:
+                continue
+            ctx.db.add(
+                BackupPlanJob(
+                    plan_id=row.id,
+                    kind=job.kind,
+                    pbs_instance_id=pbs_id,
+                    remote_id=job.remote_id,
+                    applied=job.applied,
+                    applied_at=job.applied_at,
+                )
+            )
+            if existing_kinds:
+                ctx.record("backup_plans", key, "update", f"{job.kind} job {job.remote_id} linked")
+        if entry.protection_policy is not None and policy is None:
+            ctx.record("backup_plans", key, "skip", "Protection Policy not found -- left empty")
+        ctx.db.flush()
+
+
+def _jobs_taken_by_other_plans(
+    ctx: _Ctx, plan: BackupPlan | None, cluster_id: uuid.UUID, jobs: list[tuple[BackupPlanJobEntry, uuid.UUID | None]]
+) -> str | None:
+    for job, pbs_id in jobs:
+        query = (
+            ctx.db.query(BackupPlanJob)
+            .join(BackupPlan)
+            .filter(BackupPlanJob.kind == job.kind, BackupPlanJob.remote_id == job.remote_id)
+        )
+        if job.kind == "vzdump":
+            query = query.filter(BackupPlan.pve_cluster_id == cluster_id)
+        else:
+            query = query.filter(BackupPlanJob.pbs_instance_id == pbs_id)
+        if plan is not None:
+            query = query.filter(BackupPlan.id != plan.id)
+        if query.first() is not None:
+            return f"{job.kind} job {job.remote_id}"
+    return None
+
+
 # --- users -------------------------------------------------------------------------
 
 
@@ -1159,6 +1274,7 @@ def import_config_backup(
         _import_protection_policies(ctx, doc)
         _import_pricing_plans(ctx, doc)
         _import_notification_channels(ctx, doc)
+        _import_backup_plans(ctx, doc)
         _import_users(ctx, doc)
         _import_backup_group_settings(ctx, doc)
         _import_application_groups(ctx, doc)

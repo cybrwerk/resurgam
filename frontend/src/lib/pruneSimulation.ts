@@ -5,20 +5,21 @@
 // daily/weekly/monthly/yearly policy can be previewed before it's saved
 // and actually runs against real backups.
 //
-// Algorithm (PBS's own, confirmed docs: https://pbs.proxmox.com/docs/maintenance.html):
-// snapshots are sorted newest-first; `keep-last` marks the N most recent
-// as kept outright; each of hourly/daily/weekly/monthly/yearly then
-// independently partitions the *entire* snapshot history into its own
-// calendar buckets and keeps the single newest snapshot in each of the
-// N most recent non-empty buckets. A snapshot survives if kept by *any*
-// rule -- rules are a union, not applied in sequence against a shrinking
-// pool. An unset (null/undefined/<=0) keep-* option means that rule
-// doesn't apply at all, not "keep unlimited" -- a policy with every
-// keep-* option unset keeps nothing (mirrors real PBS: an empty prune
-// job would remove everything), which is exactly the kind of mistake
-// this simulation exists to catch before it's saved.
+// Algorithm: PBS's own `compute_prune_info` / `mark_selections`
+// (pbs-datastore/src/prune.rs), the same replay the backend uses for
+// deleted-backup detection (ADR 0040). Snapshots are sorted newest-first
+// and the rules run one after another: keep-last, hourly, daily, weekly,
+// monthly, yearly. Each rule skips every snapshot an earlier rule already
+// decided on (kept *or* marked for removal), doesn't count a bucket an
+// earlier rule already kept a snapshot in, and keeps the newest snapshot
+// of each further bucket until it has N. Protected snapshots always stay.
+// A job without any keep option keeps everything (PBS's `keep-all`), so
+// an empty retention can't silently look like "prune it all".
+// Buckets use the browser's local time; PBS uses the server's.
 
 export type PruneRule = "last" | "hourly" | "daily" | "weekly" | "monthly" | "yearly";
+/** Why a snapshot stays: the rule that kept it, `all` (no keep option set) or `protected`. */
+export type KeepReason = PruneRule | "all" | "protected";
 
 export interface PruneKeepOptions {
   keepLast?: number | null;
@@ -32,7 +33,8 @@ export interface PruneKeepOptions {
 export interface SimulatedSnapshot {
   timestamp: Date;
   kept: boolean;
-  keptByRules: PruneRule[];
+  /** Empty when pruned; otherwise the one reason it stays. */
+  keptByRules: KeepReason[];
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -61,43 +63,59 @@ function weeklyKey(d: Date): string {
   return `${date.getFullYear()}-W${pad(weekNo)}`;
 }
 
-const BUCKET_RULES: [Exclude<PruneRule, "last">, (d: Date) => string][] = [
-  ["hourly", hourlyKey],
-  ["daily", dailyKey],
-  ["weekly", weeklyKey],
-  ["monthly", monthlyKey],
-  ["yearly", yearlyKey],
+const RULES: [PruneRule, keyof PruneKeepOptions, (d: Date, i: number) => string][] = [
+  ["last", "keepLast", (_d, i) => `#${i}`],
+  ["hourly", "keepHourly", hourlyKey],
+  ["daily", "keepDaily", dailyKey],
+  ["weekly", "keepWeekly", weeklyKey],
+  ["monthly", "keepMonthly", monthlyKey],
+  ["yearly", "keepYearly", yearlyKey],
 ];
 
-export function simulatePrune(timestamps: Date[], options: PruneKeepOptions): SimulatedSnapshot[] {
-  const sorted = [...timestamps].sort((a, b) => b.getTime() - a.getTime());
-  const keptByRule: Record<PruneRule, Set<number>> = {
-    last: new Set(), hourly: new Set(), daily: new Set(), weekly: new Set(), monthly: new Set(), yearly: new Set(),
-  };
+export interface PruneInput {
+  timestamp: Date;
+  protected?: boolean;
+}
 
-  if (options.keepLast && options.keepLast > 0) {
-    for (let i = 0; i < Math.min(options.keepLast, sorted.length); i++) keptByRule.last.add(i);
+export function simulatePrune(snapshots: (Date | PruneInput)[], options: PruneKeepOptions): SimulatedSnapshot[] {
+  const sorted = snapshots
+    .map((s) => (s instanceof Date ? { timestamp: s, protected: false } : { protected: false, ...s }))
+    .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+  const active = RULES.filter(([, option]) => (options[option] ?? 0) > 0);
+  if (active.length === 0) {
+    return sorted.map(({ timestamp }) => ({ timestamp, kept: true, keptByRules: ["all"] }));
   }
 
-  const counts: Record<Exclude<PruneRule, "last">, number | null | undefined> = {
-    hourly: options.keepHourly, daily: options.keepDaily, weekly: options.keepWeekly,
-    monthly: options.keepMonthly, yearly: options.keepYearly,
-  };
-
-  for (const [rule, keyFn] of BUCKET_RULES) {
-    const count = counts[rule];
-    if (!count || count <= 0) continue;
-    const seenBuckets = new Set<string>();
-    for (let i = 0; i < sorted.length && seenBuckets.size < count; i++) {
-      const key = keyFn(sorted[i]);
-      if (seenBuckets.has(key)) continue;
-      seenBuckets.add(key);
-      keptByRule[rule].add(i);
+  const mark = new Map<number, KeepReason | "remove">();
+  for (const [rule, option, keyFn] of active) {
+    const keep = options[option] as number;
+    const already = new Set<string>();
+    sorted.forEach((s, i) => {
+      const m = mark.get(i);
+      if (m !== undefined && m !== "remove" && m !== "protected") already.add(keyFn(s.timestamp, i));
+    });
+    const included = new Set<string>();
+    for (let i = 0; i < sorted.length; i++) {
+      if (mark.has(i)) continue;
+      if (sorted[i].protected) {
+        mark.set(i, "protected");
+        continue;
+      }
+      const key = keyFn(sorted[i].timestamp, i);
+      if (already.has(key)) continue;
+      if (included.has(key)) {
+        mark.set(i, "remove");
+        continue;
+      }
+      if (included.size >= keep) break;
+      included.add(key);
+      mark.set(i, rule);
     }
   }
 
-  return sorted.map((timestamp, i) => {
-    const keptByRules = (Object.keys(keptByRule) as PruneRule[]).filter((rule) => keptByRule[rule].has(i));
-    return { timestamp, kept: keptByRules.length > 0, keptByRules };
+  return sorted.map((s, i) => {
+    const m = s.protected ? "protected" : mark.get(i);
+    const reason = m === undefined || m === "remove" ? null : m;
+    return { timestamp: s.timestamp, kept: reason !== null, keptByRules: reason ? [reason] : [] };
   });
 }

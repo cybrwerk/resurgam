@@ -4,6 +4,18 @@ Release notes for RESURGAM appliance releases. One `## <version>` section per re
 first -- `appliance/release/build-bundle.sh` copies the section for the version in `VERSION` into
 the signed update bundle, where the appliance's Updates page shows it before you apply it.
 
+## Unreleased
+
+- **Backup plans are in the configuration export.** Each plan comes with the PVE and PBS jobs it manages,
+  so after an import on a new appliance the plan takes over those jobs instead of creating a second pair.
+  A job another plan already manages is reported as a conflict. Drift is not exported; the next check
+  recomputes it.
+- **The prune simulator now shows what PBS really does.** It treated the keep rules as independent and
+  so showed some backups as pruned that PBS keeps: PBS runs keep-last, hourly, daily, weekly, monthly
+  and yearly one after another, and a later rule doesn't count a period an earlier rule already kept.
+  A prune job without any keep option keeps every backup (it showed "everything pruned"), and protected
+  backups always stay. The simulator now uses the same algorithm as the deleted-backup detection.
+
 ## 0.3.8
 
 Backup plans managed by RESURGAM, detection of deleted backups, scheduled report mails and a File Index

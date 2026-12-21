@@ -20,6 +20,7 @@ from resurgam_api.api.v1.datastores import datastore_encryption
 from resurgam_api.config import Settings
 from resurgam_api.inventory.file_index_defaults import default_file_index_exclude_patterns
 from resurgam_api.models.application_group import ApplicationGroup, ApplicationGroupMember
+from resurgam_api.models.backup_plan import BackupPlan, BackupPlanJob
 from resurgam_api.models.billing import PricingPlan
 from resurgam_api.models.branding_settings import BrandingSettings
 from resurgam_api.models.customer_file_index_settings import CustomerFileIndexSettings
@@ -47,6 +48,8 @@ from resurgam_api.schemas.config_backup import (
     ApplicationGroupMemberEntry,
     BackupGroupSettingsEntry,
     BackupJobCustomerAssignmentEntry,
+    BackupPlanEntry,
+    BackupPlanJobEntry,
     BrandingSection,
     ConfigBackupDocument,
     ConfigBackupSections,
@@ -407,6 +410,67 @@ def _notification_channels(db: Session, lookup: _Lookup) -> list[NotificationCha
     return sorted(out, key=lambda c: (c.customer_slug or "", c.name.lower()))
 
 
+_PLAN_FIELDS = (
+    "description",
+    "selection_mode",
+    "vmids",
+    "pool",
+    "tags",
+    "node",
+    "exclude_vmids",
+    "schedule",
+    "storage",
+    "mode",
+    "notes_template",
+    "mailnotification",
+    "mailto",
+    "enabled",
+    "keep_last",
+    "keep_hourly",
+    "keep_daily",
+    "keep_weekly",
+    "keep_monthly",
+    "keep_yearly",
+    "prune_schedule",
+    "namespace",
+    "applied_at",
+)
+
+
+def _backup_plans(db: Session, lookup: _Lookup) -> list[BackupPlanEntry]:
+    jobs: dict[uuid.UUID, list[BackupPlanJobEntry]] = {}
+    for job in db.query(BackupPlanJob).order_by(BackupPlanJob.kind).all():
+        jobs.setdefault(job.plan_id, []).append(
+            BackupPlanJobEntry(
+                kind=job.kind,
+                remote_id=job.remote_id,
+                pbs_instance=lookup.pbs_ref(job.pbs_instance_id),
+                applied=job.applied,
+                applied_at=job.applied_at,
+            )
+        )
+    out = []
+    for plan in db.query(BackupPlan).all():
+        slug = lookup.slug(plan.customer_id)
+        cluster = lookup.pve_ref(plan.pve_cluster_id)
+        if slug is None or cluster is None:
+            continue
+        policy = lookup.policies.get(plan.protection_policy_id) if plan.protection_policy_id else None
+        policy_slug = lookup.slug(policy.customer_id) if policy else None
+        out.append(
+            BackupPlanEntry(
+                customer_slug=slug,
+                name=plan.name,
+                pve_cluster=cluster,
+                datastore=lookup.datastore_ref(plan.datastore_id),
+                protection_policy=PolicyRef(customer_slug=policy_slug, name=policy.name) if policy_slug else None,
+                jobs=jobs.get(plan.id, []),
+                **{name: getattr(plan, name) for name in _PLAN_FIELDS},
+            )
+        )
+    return sorted(out, key=lambda p: (p.customer_slug, p.name.lower()))
+
+
 def _scope_ref(lookup: _Lookup, scope_type: str, scope_id: uuid.UUID | None) -> RoleScopeRef | None | bool:
     """The natural-key scope, None for global, or False when the scoped
     object no longer exists (the assignment is then left out)."""
@@ -555,6 +619,7 @@ def build_config_backup(db: Session, settings: Settings) -> ConfigBackupDocument
             protection_policies=_protection_policies(lookup),
             pricing_plans=_pricing_plans(db, lookup),
             notification_channels=_notification_channels(db, lookup),
+            backup_plans=_backup_plans(db, lookup),
             users=_users(db, lookup),
             backup_group_settings=_backup_group_settings(db, lookup),
             application_groups=_application_groups(db, lookup),

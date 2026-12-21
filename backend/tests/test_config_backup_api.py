@@ -802,3 +802,118 @@ def test_notification_channels_round_trip_without_their_targets(
     # the still-missing targets.
     again = _import(client, platform_admin_headers, original, dry_run=False).json()
     assert _section(again, "notification_channels")["skip"] == 2
+
+
+# --- backup plans (ADR 0041) ------------------------------------------------------------
+
+
+def test_backup_plans_round_trip_keep_their_jobs(client, db_session, test_settings, platform_admin_headers):
+    from resurgam_api.models.backup_plan import BackupPlan, BackupPlanJob
+    from resurgam_api.models.tenancy import Customer
+
+    _seed(db_session, test_settings)
+    acme = db_session.query(Customer).filter_by(slug="acme").one()
+    beta = db_session.query(Customer).filter_by(slug="beta").one()
+    pve = db_session.query(PveCluster).one()
+    pbs = db_session.query(PbsInstance).one()
+    store1 = db_session.query(Datastore).filter_by(name="store1").one()
+    policy = db_session.query(ProtectionPolicy).filter_by(name="Daily").one()
+    applied_at = datetime(2026, 12, 14, 10, 0, tzinfo=UTC)
+    plan = BackupPlan(
+        customer_id=acme.id,
+        name="Prod daily",
+        pve_cluster_id=pve.id,
+        selection_mode="tags",
+        tags=["prod"],
+        exclude_vmids=[105],
+        schedule="02:30",
+        storage="pbs-main",
+        keep_daily=7,
+        keep_weekly=4,
+        datastore_id=store1.id,
+        namespace="tenant-a",
+        protection_policy_id=policy.id,
+        applied_at=applied_at,
+        resolved_vmids=[101, 102],
+    )
+    db_session.add(plan)
+    db_session.flush()
+    vzdump = {"schedule": "02:30", "storage": "pbs-main", "vmid": "101,102", "enabled": "1"}
+    prune = {"store": "store1", "ns": "tenant-a", "keep-daily": "7", "keep-weekly": "4", "max-depth": "0"}
+    db_session.add_all(
+        [
+            BackupPlanJob(
+                plan_id=plan.id, kind="vzdump", remote_id="resurgam-plan-aaa", applied=vzdump, applied_at=applied_at
+            ),
+            BackupPlanJob(
+                plan_id=plan.id,
+                kind="prune",
+                pbs_instance_id=pbs.id,
+                remote_id="resurgam-plan-aaa",
+                applied=prune,
+                applied_at=applied_at,
+                drift_state="changed",
+                drift=[{"field": "keep-daily", "expected": "7", "actual": "3"}],
+            ),
+        ]
+    )
+    db_session.add(
+        BackupPlan(
+            customer_id=beta.id,
+            name="Draft",
+            pve_cluster_id=pve.id,
+            selection_mode="all",
+            schedule="sat 03:00",
+            storage="pbs-main",
+        )
+    )
+    db_session.commit()
+
+    original = client.get(URL, headers=platform_admin_headers).json()
+    exported = original["sections"]["backup_plans"]
+    assert [(p["customer_slug"], p["name"], p["applied_at"] is not None) for p in exported] == [
+        ("acme", "Prod daily", True),
+        ("beta", "Draft", False),
+    ]
+    prod = exported[0]
+    assert prod["pve_cluster"] == {"host": pve.host, "port": pve.port}
+    assert prod["protection_policy"] == {"customer_slug": "acme", "name": "Daily"}
+    assert prod["datastore"]["datastore"] == "store1" and prod["namespace"] == "tenant-a"
+    assert [(j["kind"], j["remote_id"], j["pbs_instance"]) for j in prod["jobs"]] == [
+        ("prune", "resurgam-plan-aaa", {"host": pbs.host, "port": pbs.port}),
+        ("vzdump", "resurgam-plan-aaa", None),
+    ]
+    assert "drift" not in prod["jobs"][0] and "resolved_vmids" not in prod
+
+    db_session.query(BackupPlan).delete()
+    db_session.commit()
+    body = _import(client, platform_admin_headers, original, dry_run=False).json()
+    assert _section(body, "backup_plans")["create"] == 2
+    db_session.expire_all()
+    restored = db_session.query(BackupPlan).filter_by(name="Prod daily").one()
+    assert (restored.customer_id, restored.tags, restored.exclude_vmids, restored.keep_daily) == (
+        acme.id,
+        ["prod"],
+        [105],
+        7,
+    )
+    assert (restored.datastore_id, restored.protection_policy_id, restored.applied_at) == (
+        store1.id,
+        policy.id,
+        applied_at,
+    )
+    jobs = {j.kind: j for j in db_session.query(BackupPlanJob).filter_by(plan_id=restored.id)}
+    # The plan takes over the same jobs; drift is recomputed by the next check, not imported.
+    assert (jobs["vzdump"].remote_id, jobs["vzdump"].applied) == ("resurgam-plan-aaa", vzdump)
+    assert (jobs["prune"].pbs_instance_id, jobs["prune"].applied, jobs["prune"].drift_state) == (pbs.id, prune, None)
+
+    # Idempotent: a second import changes nothing.
+    again = _import(client, platform_admin_headers, original, dry_run=False).json()
+    assert _section(again, "backup_plans")["skip"] == 2
+
+    # A job that another plan already manages is a conflict, not a second owner.
+    db_session.query(BackupPlan).filter_by(name="Prod daily").one().name = "Renamed"
+    db_session.commit()
+    clash = _import(client, platform_admin_headers, original, dry_run=True).json()
+    item = next(i for i in _section(clash, "backup_plans")["items"] if i["key"] == "acme/Prod daily")
+    assert item["action"] == "conflict" and "already belongs to another plan" in item["reason"]

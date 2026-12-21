@@ -327,6 +327,58 @@ class NotificationChannelEntry(BaseModel):
     target_set: bool = Field(description="Whether the channel had a target stored at export time.")
 
 
+class BackupPlanJobEntry(BaseModel):
+    kind: Literal["vzdump", "prune"] = Field(description="`vzdump`: the PVE backup job; `prune`: the PBS prune job.")
+    remote_id: str = Field(min_length=1, max_length=100, description="The job's id on PVE/PBS.")
+    pbs_instance: ConnectionRef | None = Field(
+        default=None, description="For `prune`: the PBS the prune job is on. Null for `vzdump` (on the plan's cluster)."
+    )
+    applied: dict = Field(
+        description="The job configuration RESURGAM last wrote or adopted, in PVE's/PBS's field names. After the "
+        "import the next check compares the live job with it: a job changed or deleted in the meantime shows as "
+        "drift."
+    )
+    applied_at: datetime = Field(description="When RESURGAM last wrote or adopted the job.")
+
+
+class BackupPlanEntry(BaseModel):
+    customer_slug: str = Field(description="Owning customer (natural key with `name`).")
+    name: str = Field(min_length=1, max_length=100, description="Plan name (natural key with the customer).")
+    description: str | None = Field(default=None, description="Free text for operators.")
+    pve_cluster: ConnectionRef = Field(description="The PVE cluster whose guests the plan backs up.")
+    selection_mode: Literal["vmids", "pool", "tags", "all"] = Field(description="How guests are chosen (ADR 0041).")
+    vmids: list[int] = Field(default_factory=list, description="For `vmids`: the guests.")
+    pool: str | None = Field(default=None, description="For `pool`: the PVE pool.")
+    tags: list[str] = Field(default_factory=list, description="For `tags`: the PVE tags.")
+    node: str | None = Field(default=None, description="Only guests on this node.")
+    exclude_vmids: list[int] = Field(default_factory=list, description="For `all` and `tags`: guests left out.")
+    schedule: str = Field(description="PVE calendar event of the backup job.")
+    storage: str = Field(description="PVE storage (type `pbs`) the backups go to.")
+    mode: Literal["snapshot", "suspend", "stop"] = Field(default="snapshot", description="vzdump mode.")
+    notes_template: str = Field(default="{{guestname}}", description="Backup notes template.")
+    mailnotification: Literal["always", "failure"] | None = Field(default=None, description="PVE's own job mail.")
+    mailto: str | None = Field(default=None, description="Recipients of PVE's job mail.")
+    enabled: bool = Field(default=True, description="Whether the PVE job runs.")
+    keep_last: int | None = Field(default=None, description="Retention: keep-last.")
+    keep_hourly: int | None = Field(default=None, description="Retention: keep-hourly.")
+    keep_daily: int | None = Field(default=None, description="Retention: keep-daily.")
+    keep_weekly: int | None = Field(default=None, description="Retention: keep-weekly.")
+    keep_monthly: int | None = Field(default=None, description="Retention: keep-monthly.")
+    keep_yearly: int | None = Field(default=None, description="Retention: keep-yearly.")
+    prune_schedule: str = Field(default="daily", description="When the PBS prune job runs.")
+    datastore: DatastoreRef | None = Field(
+        default=None, description="RESURGAM datastore the storage wrote to at export time; re-resolved at every check."
+    )
+    namespace: str = Field(default="", description="PBS namespace the storage wrote to at export time.")
+    protection_policy: PolicyRef | None = Field(default=None, description="The plan's Protection Policy, if any.")
+    applied_at: datetime | None = Field(default=None, description="Last apply; null = the plan was a draft.")
+    jobs: list[BackupPlanJobEntry] = Field(
+        default_factory=list,
+        description="The PVE/PBS jobs the plan manages. The import links the plan to these same jobs, so it takes "
+        "them over instead of creating new ones at the next apply.",
+    )
+
+
 class RoleAssignmentEntry(BaseModel):
     role: RoleKey = Field(description="Role key.")
     scope_type: ScopeType = Field(description="Scope type of the assignment.")
@@ -430,6 +482,11 @@ class ConfigBackupSections(BaseModel):
         default_factory=list,
         description="Chat/webhook notification channels without their targets (secrets); absent in exports from "
         "before 0.3.6.",
+    )
+    backup_plans: list[BackupPlanEntry] = Field(
+        default_factory=list,
+        description="Backup plans (ADR 0041) with links to the PVE/PBS jobs they manage; no drift or check state "
+        "(the next check recomputes it). Absent in exports from before 0.3.9.",
     )
     users: list[UserEntry] = Field(
         default_factory=list,

@@ -35,7 +35,7 @@ export function PruneSimulationTimeline({ results }: PruneSimulationTimelineProp
         <StatusBadge tone="danger" label={t("pbsJobs.pruneSimPrunedCount", { count: prunedCount })} />
       </div>
 
-      {keptCount === 0 && <StatusBadge tone="danger" label={t("pbsJobs.pruneSimNothingKeptWarning")} />}
+      {results.every((r) => r.keptByRules[0] === "all") && <p className="mutedText">{t("pbsJobs.pruneSimKeepAllNote")}</p>}
 
       <div className={styles.legend}>
         <span className={styles.legendItem}>
