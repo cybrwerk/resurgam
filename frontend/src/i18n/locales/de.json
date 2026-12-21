@@ -2133,6 +2133,7 @@
       "protection_policies": "Schutzrichtlinien",
       "pricing_plans": "Preispläne",
       "notification_channels": "Benachrichtigungskanäle",
+      "backup_plans": "Backup-Pläne",
       "users": "Benutzer & Rollen",
       "backup_group_settings": "Einstellungen der Backup-Gruppen",
       "application_groups": "Anwendungsgruppen"

@@ -78,8 +78,10 @@ unmanaged and editable exactly as today (ADR 0023). No migration of existing job
 ### 5. Access
 
 Platform admins create, apply, restore and adopt. Customer admins and viewers see their customer's plans,
-drift and coverage read-only (stage 1). The configuration export does not carry plans yet (follow-up); the
-jobs themselves stay on PVE/PBS either way.
+drift and coverage read-only (stage 1). The configuration export carries plans with the ids and applied
+configuration of their jobs (since 0.3.9): an imported plan takes over its existing PVE/PBS jobs instead of
+creating a second pair at the next apply, and a job another plan already manages is an import conflict.
+Drift and check state are not exported; the next check recomputes them.
 
 ## Decisions taken (2026-12-14)
 

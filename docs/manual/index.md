@@ -433,8 +433,9 @@ Administration → System Settings → "Backup" tab → "Export configuration" d
 keys, nothing is deleted; ADR 0024). It contains instance settings (including "Require MFA for all
 local users"), branding (colours, app title, a logo up to 512 KiB), the update source (repository URL,
 provider and check options), mail and OIDC settings, tenants, PBS/PVE connections, datastore
-assignments, policies, pricing plans, users with their roles and per-user MFA requirement, backup group
-settings and Recovery Lab application groups. Files exported by older versions stay importable: a
+assignments, policies, pricing plans, notification channels (without their targets), backup plans,
+users with their roles and per-user MFA requirement, backup group settings and Recovery Lab application
+groups. Files exported by older versions stay importable: a
 setting missing from the file is left unchanged.
 
 **Never exported:** PBS/PVE token secrets, passwords and password hashes, MFA factors (authenticator
@@ -575,8 +576,10 @@ job** on the storage's namespace, then checks at every Collector pass that both 
 - **Deleting a plan** leaves its jobs running as ordinary jobs, unless you tick to delete them too.
   Backups are never touched. Jobs outside any plan stay editable as before.
 
-Platform admins create, apply and fix drift; tenant users see their plans read-only. Plans are not in
-the configuration export yet. API: `/backup-plans` (list, create, change, delete, `preview`, `apply`,
+Platform admins create, apply and fix drift; tenant users see their plans read-only. The configuration
+export includes the plans and which PVE/PBS jobs each one manages: after an import on a new appliance a
+plan takes over its existing jobs (no second pair), and the next check shows whether they are still as
+applied. API: `/backup-plans` (list, create, change, delete, `preview`, `apply`,
 `adopt`, `jobs/{kind}/restore`, `jobs/{kind}/adopt-live`); Zabbix: `GET /zabbix/backup-plans`.
 
 ### Deleted backups: removals prune doesn't explain
