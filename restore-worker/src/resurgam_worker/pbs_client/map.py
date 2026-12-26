@@ -121,6 +121,12 @@ def map_snapshot(
     # it back, then fall back to stderr.
     match = _MAP_OUTPUT_PATTERN.search(result.stdout) or _MAP_OUTPUT_PATTERN.search(result.stderr)
     if not match:
+        # `map` forks before it connects, and the parent exits 0 even when the
+        # child failed: the reason is only on stderr (PBS client 4.2.16, checked
+        # 2026-12-26: "Error: the given archive is already mapped, cannot map
+        # twice", "Error: snapshot ... does not exist.").
+        if "Error:" in result.stderr:
+            raise PbsCommandFailedError(command, result.returncode, result.stderr)
         combined = f"stdout: {result.stdout!r}\nstderr: {result.stderr!r}"
         raise PbsOutputParseError(command, combined, ValueError("no device path found in map output"))
     return MappedImage(device_path=match.group(1))

@@ -154,9 +154,9 @@ def test_vm_config_keeps_the_hardware_and_points_disks_at_the_overlays():
     assert config["machine"] == "pc-q35-9.2"
     assert config["smbios1"] == ORIGINAL["smbios1"]
     assert config["scsi0"] == (
-        "resurgam-lab-overlays:200/vm-200-ir-scsi0.qcow2,cache=writeback,discard=on,iothread=1,ssd=1"
+        "resurgam-lab-overlays:200/vm-200-ir-scsi0.qcow2,cache=writeback,discard=on,iothread=1,ssd=1,rerror=stop,werror=stop"
     )
-    assert config["scsi1"] == "resurgam-lab-overlays:200/vm-200-ir-scsi1.qcow2"
+    assert config["scsi1"] == "resurgam-lab-overlays:200/vm-200-ir-scsi1.qcow2,rerror=stop,werror=stop"
     assert config["ide2"] == "none,media=cdrom"
     # Not in the backup / host-bound / state of the original: left out.
     assert "scsi2" not in config and "hostpci0" not in config
@@ -258,6 +258,13 @@ def start_env(tmp_path, monkeypatch):
     monkeypatch.setattr(ir, "stop_vm", record("stop_vm"))
     monkeypatch.setattr(ir, "destroy_vm", record("destroy_vm"))
     monkeypatch.setattr(ir, "unmap", lambda device, **kw: calls.append(("unmap", (device,), kw)))
+
+    def fake_stable(name, device):
+        calls.append(("stable", (name, device), {}))
+        return f"/dev/mapper/{name}"
+
+    monkeypatch.setattr(ir.stable_device, "create", fake_stable)
+    monkeypatch.setattr(ir.stable_device, "remove", lambda name: calls.append(("remove_stable", (name,), {})))
     return env
 
 
@@ -272,8 +279,10 @@ def test_start_maps_in_scopes_imports_efi_and_tpm_then_starts(tmp_path, start_en
         "fetch_config",
         "list_archives",
         "map",
+        "stable",
         "overlay",
         "map",
+        "stable",
         "overlay",
         "create_vm",
         "restore_image",
@@ -284,6 +293,8 @@ def test_start_maps_in_scopes_imports_efi_and_tpm_then_starts(tmp_path, start_en
         "set_options",
         "start_vm",
     ]
+    overlays = [c[1][0] for c in start_env["calls"] if c[0] == "overlay"]
+    assert overlays[0] == f"/dev/mapper/resurgam-ir-{PLAN_ID}-scsi0"  # not the loop device: it can be replaced
     maps = [c for c in start_env["calls"] if c[0] == "map"]
     assert [m[2]["scope_unit"] for m in maps] == [f"resurgam-ir-{PLAN_ID}-scsi0", f"resurgam-ir-{PLAN_ID}-scsi1"]
     assert maps[0][2]["token"] == "pbs-secret"
@@ -304,6 +315,7 @@ def test_start_maps_in_scopes_imports_efi_and_tpm_then_starts(tmp_path, start_en
         "archive": "drive-scsi0.img.fidx",
         "device": "/dev/loop3",
         "unit": f"resurgam-ir-{PLAN_ID}-scsi0",
+        "stable_device": f"/dev/mapper/resurgam-ir-{PLAN_ID}-scsi0",
     }
     assert {"vm_created": True} in progress
     assert progress[-1] == {"phase": "starting"}
@@ -318,7 +330,7 @@ def test_a_failed_start_removes_the_vm_and_unmaps(tmp_path, start_env):
     ir.start_instant_recovery(_job("start"), config, client)
 
     names = [c[0] for c in start_env["calls"]]
-    assert names[-4:] == ["vm_status", "destroy_vm", "unmap", "unmap"]
+    assert names[-6:] == ["vm_status", "destroy_vm", "remove_stable", "remove_stable", "unmap", "unmap"]
     assert not os.path.exists(ir.overlay_dir_for(config, 200))
     [(_, status, kw)] = client.statuses()
     assert status == "failed" and kw["cleaned_up"] is True

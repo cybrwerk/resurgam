@@ -399,6 +399,111 @@ def test_a_lost_mapping_fails_the_plan(client, platform_admin_headers, db_sessio
     assert plan["instant_recovery"]["disks"] == ["scsi0"]
 
 
+def _agent_status(client, agent, plan_id, **body):
+    return client.post(f"/api/v1/lab-agent/instant-recovery-jobs/{plan_id}/status", json=body, headers=agent)
+
+
+def test_an_interrupted_vm_is_mapped_again_and_continues(
+    client, platform_admin_headers, db_session, monkeypatch, original_vm
+):
+    from resurgam_api.models.audit import AuditEvent
+
+    _cluster_id, plan_id, agent = _running_plan(client, platform_admin_headers, db_session, monkeypatch, original_vm)
+    base = f"/api/v1/lab-agent/instant-recovery-jobs/{plan_id}"
+    unit = f"resurgam-ir-{plan_id}-scsi0"
+    remapped = {
+        "slot": "scsi0",
+        "archive": "drive-scsi0.img.fidx",
+        "device": "/dev/loop9",
+        "unit": unit,
+        "stable_device": f"/dev/mapper/{unit}",
+    }
+
+    def state():
+        plan = client.get(f"/api/v1/restore-plans/{plan_id}", headers=platform_admin_headers).json()
+        return plan["execution_status"], plan["instant_recovery"]
+
+    # The key and a new mapping are only for a VM that really waits for its backup.
+    assert client.post(f"{base}/reconnect", headers=agent).json()["code"] == "not_interrupted"
+    assert client.post(f"{base}/progress", json={"mapped_device": remapped}, headers=agent).status_code == 409
+
+    assert _agent_status(client, agent, plan_id, status="interrupted", error="reads fail").status_code == 204
+    since = state()[1]["interrupted_since"]
+    _agent_status(client, agent, plan_id, status="interrupted", error="PBS is not reachable.")
+
+    status, ir_state = state()
+    assert status == "running_from_backup"
+    assert ir_state["interrupted_since"] == since is not None
+    assert ir_state["interruption_kind"] == "backup_unreachable"
+    assert ir_state["interruption_error"] == "PBS is not reachable."
+    [job] = client.get("/api/v1/lab-agent/instant-recovery-jobs", headers=agent).json()
+    assert job["kind"] == "watch" and job["interruption_kind"] == "backup_unreachable"
+    assert job["pbs_host"] and job["pbs_port"] == 8007
+    alarms = {a["type"]: a for a in client.get("/api/v1/alarms", headers=platform_admin_headers).json()}
+    assert alarms["instant_recovery_interrupted"]["severity"] == "critical"
+    move = client.post(
+        f"/api/v1/restore-plans/{plan_id}/instant-recovery/move", json={}, headers=platform_admin_headers
+    )
+    assert move.status_code == 409 and move.json()["code"] == "instant_recovery_interrupted"
+
+    claim = client.post(f"{base}/reconnect", headers=agent)
+    assert claim.status_code == 200 and claim.json()["snapshot_path"] == job["snapshot_path"]
+    assert client.post(f"{base}/progress", json={"mapped_device": remapped}, headers=agent).status_code == 204
+    assert _agent_status(client, agent, plan_id, status="recovered").status_code == 204
+
+    status, ir_state = state()
+    assert status == "running_from_backup"
+    assert ir_state["interrupted_since"] is None and ir_state["interruption_count"] == 1
+    [job] = client.get("/api/v1/lab-agent/instant-recovery-jobs", headers=agent).json()
+    assert job["mapped_devices"] == [remapped] and job["interruption_kind"] is None
+    assert "instant_recovery_interrupted" not in {
+        a["type"] for a in client.get("/api/v1/alarms", headers=platform_admin_headers).json()
+    }
+    actions = [a.action for a in db_session.query(AuditEvent).filter_by(target_id=plan_id)]
+    assert actions.count("instant_recovery_interrupted") == 1  # not one per attempt
+    assert actions.count("instant_recovery_resumed") == 1
+
+
+def test_an_interrupted_vm_can_be_discarded(client, platform_admin_headers, db_session, monkeypatch, original_vm):
+    _cluster_id, plan_id, agent = _running_plan(client, platform_admin_headers, db_session, monkeypatch, original_vm)
+    _agent_status(client, agent, plan_id, status="interrupted", error="reads fail")
+
+    response = client.post(
+        f"/api/v1/restore-plans/{plan_id}/instant-recovery/discard",
+        json={"confirm": True},
+        headers=platform_admin_headers,
+    )
+
+    assert response.status_code == 200
+    # The agent must know, to release the dead mapping before it stops the VM.
+    [job] = client.get("/api/v1/lab-agent/instant-recovery-jobs", headers=agent).json()
+    assert job["kind"] == "discard" and job["interruption_kind"] == "backup_unreachable"
+    _agent_status(client, agent, plan_id, status="discarded")
+    plan = client.get(f"/api/v1/restore-plans/{plan_id}", headers=platform_admin_headers).json()
+    assert plan["execution_status"] == "discarded" and plan["instant_recovery"]["interrupted_since"] is None
+
+
+def test_no_further_disk_is_moved_while_interrupted(
+    client, platform_admin_headers, db_session, monkeypatch, original_vm, test_settings
+):
+    _cluster_id, plan_id, agent = _running_plan(client, platform_admin_headers, db_session, monkeypatch, original_vm)
+    client.post(f"/api/v1/restore-plans/{plan_id}/instant-recovery/move", json={}, headers=platform_admin_headers)
+    _agent_status(client, agent, plan_id, status="interrupted", error="reads fail")
+    moved = []
+    monkeypatch.setattr(lifecycle, "move_vm_disk", lambda *a, **kw: moved.append(kw["disk"]) or "UPID:pve1:x:")
+
+    db_session.expire_all()
+    lifecycle.advance(db_session, test_settings)
+    db_session.commit()
+    assert moved == []
+
+    _agent_status(client, agent, plan_id, status="recovered")
+    db_session.expire_all()
+    lifecycle.advance(db_session, test_settings)
+    db_session.commit()
+    assert moved == ["scsi0"]
+
+
 # --- move to storage --------------------------------------------------------------
 
 

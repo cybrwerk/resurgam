@@ -101,6 +101,12 @@ def fail(plan: RestorePlan, error: str, *, now: datetime) -> None:
     plan.ir_ended_at = now
 
 
+def clear_interruption(plan: RestorePlan) -> None:
+    plan.ir_interrupted_since = None
+    plan.ir_interruption_kind = None
+    plan.ir_interruption_error = None
+
+
 def start_move(plan: RestorePlan, *, bwlimit_kib: int | None, user_id: uuid.UUID | None, now: datetime) -> None:
     """`running_from_backup` -> `moving_disks`. Disks already moved stay done; a
     disk whose move failed is tried again."""
@@ -189,6 +195,8 @@ def _advance_move(db: Session, settings: Settings, plan: RestorePlan, now: datet
 
     pending = next((d for d in disks if d["status"] == "pending"), None)
     if pending is not None:
+        if plan.ir_interrupted_since is not None:
+            return action  # its backup can't be read right now; started once the VM continues
         try:
             upid = move_vm_disk(
                 cluster.host,

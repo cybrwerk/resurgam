@@ -293,3 +293,17 @@ def test_fetch_original_vm_config_appends_keyfile_flag_when_given(monkeypatch):
     map_module.fetch_original_vm_config(REPO, SNAPSHOT, keyfile="my-key-content")
 
     assert "--keyfile" in captured["command"]
+
+
+def test_map_reports_the_error_of_the_forked_client(monkeypatch):
+    """The real client exits 0 when mapping fails (PBS client 4.2.16)."""
+    monkeypatch.setattr(map_module.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(
+        map_module,
+        "_run",
+        lambda command, **kw: subprocess.CompletedProcess(
+            command, 0, "", "Error: the given archive is already mapped, cannot map twice\n"
+        ),
+    )
+    with pytest.raises(PbsCommandFailedError, match="already mapped"):
+        map_module.map_snapshot("r", "vm/1/2026-01-01T00:00:00Z", "drive-scsi0.img.fidx")

@@ -5,7 +5,8 @@ were moved to real storage (or the operator discards it).
 Start, per claimed plan:
 1. every data disk archive is mapped (`proxmox-backup-client map`) inside its own
    transient systemd scope, so the mapping survives an agent restart;
-2. a qcow2 overlay on each mapped device takes the writes;
+2. a device-mapper device on top of each mapping (`stable_device`) lets a broken
+   mapping be replaced later, and a qcow2 overlay on that takes the writes;
 3. the VM is created from the backup's own `qemu-server.conf`, disks pointing at
    the overlays, network per the plan;
 4. `efidisk0` / `tpmstate0` are restored to a file and imported to the target
@@ -15,6 +16,9 @@ Start, per claimed plan:
 
 Every resource is reported to the backend the moment it exists, so a discard
 after any crash knows what to remove. A failing start undoes what it created.
+
+While it runs, a PBS outage pauses the VM (`rerror=stop,werror=stop`) instead of
+failing its disks; `watch` maps the backup again once PBS is back and resumes it.
 
 Moving the disks is not done here: the backend calls PVE's `move_disk` API per
 disk (a PVE task that survives this process). This module only unmaps and
@@ -28,10 +32,12 @@ import os
 import random
 import re
 import shutil
+import socket
 import subprocess
 import time
 from collections.abc import Callable
 
+from resurgam_worker.lab_agent import stable_device
 from resurgam_worker.lab_agent.client import (
     InstantRecoveryClaim,
     InstantRecoveryJob,
@@ -40,9 +46,11 @@ from resurgam_worker.lab_agent.client import (
 )
 from resurgam_worker.lab_agent.config import LabAgentConfig
 from resurgam_worker.lab_agent.disk_mount import local_node_name
-from resurgam_worker.pbs_client.errors import PbsClientError
+from resurgam_worker.lab_agent.stable_device import StableDeviceError
+from resurgam_worker.pbs_client.errors import PbsClientError, PbsCommandFailedError
 from resurgam_worker.pbs_client.map import (
     fetch_original_vm_config,
+    list_mappings,
     list_snapshot_archives,
     map_snapshot,
     restore_image,
@@ -56,9 +64,11 @@ from resurgam_worker.pve_client.qm import (
     destroy_vm,
     get_vm_config,
     import_disk,
+    resume_vm,
     set_vm_options,
     start_vm,
     stop_vm,
+    vm_run_state,
     vm_status,
 )
 
@@ -73,6 +83,24 @@ HEARTBEAT_INTERVAL_SECONDS = 60.0
 # good, while the map process (and so its scope) keeps running.
 PROBE_TIMEOUT_SECONDS = 30
 LOST_AFTER_FAILED_PROBES = 2
+# With a stable device a broken mapping is repaired, so it is looked for more often.
+# Reads that hang (network gone without a reset) must end before the guest gives
+# up on its disk -- Linux after 30 s: with PBS unreachable one short failed probe
+# is enough. While PBS answers, a slow read only means a busy PBS (`map` serves
+# one read at a time), so there the patient rule above applies.
+PROBE_INTERVAL_SECONDS = 10.0
+UNREACHABLE_PROBE_TIMEOUT_SECONDS = 5
+PBS_CONNECT_TIMEOUT_SECONDS = 3.0
+# A VM that stops on a disk error again this soon after its mappings were
+# replaced has a problem that mapping again does not solve.
+DISK_ERROR_REPEATED_SECONDS = 600.0
+SCOPE_STOP_TIMEOUT_SECONDS = 10.0
+# QEMU's state for a VM it paused after a disk error (`rerror=stop`).
+IO_ERROR_STATE = "io-error"
+# Pause the VM on a disk error instead of passing it to the guest, so an
+# outage of PBS can be repaired underneath it. Writes too: a write to part of a
+# qcow2 cluster first reads the rest of that cluster from the backup.
+_ERROR_ACTIONS = ("rerror=stop", "werror=stop")
 # Drives restored to the target storage before the start instead of being mapped.
 PRE_START_DRIVES = ("efidisk0", "tpmstate0")
 _DISK_SLOT_RE = re.compile(r"^(ide|sata|scsi|virtio)\d+$")
@@ -137,6 +165,10 @@ def overlay_dir_for(config: LabAgentConfig, vmid: int) -> str:
 # --- the VM config ------------------------------------------------------------
 
 
+def _without_error_actions(options: list[str]) -> list[str]:
+    return [o for o in options if not o.startswith(("rerror=", "werror="))]
+
+
 def _without_size(options: list[str]) -> list[str]:
     return [o for o in options if not o.startswith("size=")]
 
@@ -194,7 +226,8 @@ def build_instant_vm_config(
     device).
 
     - Every disk in `data_slots` points at its overlay, keeping its own options
-      (cache, discard, ssd, serial, ...), minus `size=`.
+      (cache, discard, ssd, serial, ...), minus `size=`. Its `rerror`/`werror`
+      become `stop` (removed again once the disks are moved).
     - A CD-ROM keeps its slot but no medium (the ISO lives on the source cluster).
     - `efidisk0` / `tpmstate0` are left out here; they are imported before the
       start (`start_instant_recovery`).
@@ -217,7 +250,7 @@ def build_instant_vm_config(
                 kept_devices.add(key)
             elif key in data_slots:
                 volume = f"{overlay_storage_id}:{vmid}/{overlay_filename(vmid, key)}"
-                config[key] = ",".join([volume, *_without_size(options[1:])])
+                config[key] = ",".join([volume, *_without_error_actions(_without_size(options[1:])), *_ERROR_ACTIONS])
                 kept_devices.add(key)
             else:
                 skipped.append(key)  # in the VM's config, not in the backup (backup=0)
@@ -277,6 +310,7 @@ def start_instant_recovery(job: InstantRecoveryJob, config: LabAgentConfig, clie
     local_dir = overlay_dir_for(config, vmid)
 
     mapped: list[str] = []
+    stable: list[str] = []
     vm_created = False
     created_dir = False
     try:
@@ -307,9 +341,18 @@ def start_instant_recovery(job: InstantRecoveryJob, config: LabAgentConfig, clie
             device = map_snapshot(repository, claim.snapshot_path, by_slot[slot], scope_unit=unit, **kw).device_path
             mapped.append(device)
             client.report_instant_recovery_progress(
-                claim.id, mapped_device={"slot": slot, "archive": by_slot[slot], "device": device, "unit": unit}
+                claim.id,
+                mapped_device={
+                    "slot": slot,
+                    "archive": by_slot[slot],
+                    "device": device,
+                    "unit": unit,
+                    "stable_device": stable_device.path_for(unit),
+                },
             )
-            create_cow_overlay(device, os.path.join(local_dir, overlay_filename(vmid, slot)))
+            backing = stable_device.create(unit, device)
+            stable.append(unit)
+            create_cow_overlay(backing, os.path.join(local_dir, overlay_filename(vmid, slot)))
             client.report_instant_recovery_progress(
                 claim.id,
                 overlay_volume={
@@ -353,9 +396,9 @@ def start_instant_recovery(job: InstantRecoveryJob, config: LabAgentConfig, clie
 
         client.report_instant_recovery_progress(claim.id, phase="starting")
         start_vm(vmid)
-    except (InstantRecoveryError, PbsClientError, PveClientError, OSError) as exc:
+    except (InstantRecoveryError, StableDeviceError, PbsClientError, PveClientError, OSError) as exc:
         logger.warning("instant-recovery: start of plan %s failed: %s", claim.id, exc, exc_info=True)
-        cleaned = _undo_start(vmid, vm_created, mapped, local_dir if created_dir else None, pbs_secret)
+        cleaned = _undo_start(vmid, vm_created, stable, mapped, local_dir if created_dir else None, pbs_secret)
         client.report_instant_recovery_status(claim.id, "failed", error=str(exc), cleaned_up=cleaned)
         return
 
@@ -363,7 +406,9 @@ def start_instant_recovery(job: InstantRecoveryJob, config: LabAgentConfig, clie
     client.report_instant_recovery_status(claim.id, "running", skipped_disks=skipped)
 
 
-def _undo_start(vmid: int, vm_created: bool, devices: list[str], local_dir: str | None, token: str) -> bool:
+def _undo_start(
+    vmid: int, vm_created: bool, stable: list[str], devices: list[str], local_dir: str | None, token: str
+) -> bool:
     cleaned = True
     if vm_created:
         try:
@@ -372,6 +417,12 @@ def _undo_start(vmid: int, vm_created: bool, devices: list[str], local_dir: str 
             destroy_vm(vmid)
         except PveClientError:
             logger.warning("instant-recovery: could not remove VM %s", vmid, exc_info=True)
+            cleaned = False
+    for name in stable:
+        try:
+            stable_device.remove(name)
+        except StableDeviceError:
+            logger.warning("instant-recovery: could not remove %s", name, exc_info=True)
             cleaned = False
     for device in devices:
         try:
@@ -419,7 +470,7 @@ def probe_mapping(
     connection. `timeout -s KILL` ends a read that hangs (network gone without
     a reset); if even that does not return in time (process stuck in the
     kernel), the probe gives up without waiting for it."""
-    name = os.path.basename(device)
+    name = stable_device.block_name(device)
     try:
         with open(f"/sys/class/block/{name}/size") as handle:
             sectors = int(handle.read().strip())
@@ -489,7 +540,7 @@ def watch_instant_recovery(
     probe_failures: dict[str, int] | None = None,
     monotonic: Callable[[], float] = time.monotonic,
     is_active: Callable[[str], bool | None] = scope_active,
-    probe: Callable[[str], bool | None] = probe_mapping,
+    probe: Callable[..., bool | None] = probe_mapping,
     still_on_overlay: Callable[[int, str, str], bool] = _still_on_overlay,
 ) -> None:
     """A heartbeat per running plan (overlay size, free space), at most once a
@@ -497,6 +548,21 @@ def watch_instant_recovery(
     on -- when its scope is gone (node reboot, killed process) or when reading
     from it failed twice in a row (PBS or the network to it was gone; the
     mapping does not recover from that)."""
+    if job.mapped_devices and all(d.get("stable_device") for d in job.mapped_devices):
+        _watch_with_stable_devices(
+            job,
+            config,
+            client,
+            last_heartbeat,
+            probe_failures if probe_failures is not None else {},
+            now=monotonic(),
+            is_active=is_active,
+            probe=probe,
+            still_on_overlay=still_on_overlay,
+        )
+        return
+
+    # Started by an agent before 0.3.9: nothing to swap the mapping under.
     now = monotonic()
     if now - last_heartbeat.get(job.id, float("-inf")) < HEARTBEAT_INTERVAL_SECONDS:
         return
@@ -549,12 +615,250 @@ def watch_instant_recovery(
         )
         return
 
+    _send_heartbeat(job, config, client)
+
+
+def _send_heartbeat(job: InstantRecoveryJob, config: LabAgentConfig, client: LabAgentClient) -> None:
     local_dir = overlay_dir_for(config, job.target_vmid)
-    probe = local_dir if os.path.isdir(local_dir) else config.overlay_dir
-    total, free = _free_bytes(probe)
+    total, free = _free_bytes(local_dir if os.path.isdir(local_dir) else config.overlay_dir)
     client.report_instant_recovery_heartbeat(
         job.id, overlay_bytes=overlay_bytes(local_dir), storage_total_bytes=total, storage_free_bytes=free
     )
+
+
+# --- a PBS outage while it runs -------------------------------------------------
+
+
+def _watch_with_stable_devices(
+    job: InstantRecoveryJob,
+    config: LabAgentConfig,
+    client: LabAgentClient,
+    timers: dict[str, float],
+    failures: dict[str, int],
+    *,
+    now: float,
+    is_active: Callable[[str], bool | None],
+    probe: Callable[..., bool | None],
+    still_on_overlay: Callable[[int, str, str], bool],
+) -> None:
+    """Looks for a broken mapping every 10 s. It is reported first and repaired
+    then, so RESURGAM always knows about the outage; when the repair does not
+    succeed at once, every following poll tries again."""
+    heartbeat_due = now - timers.get(job.id, float("-inf")) >= HEARTBEAT_INTERVAL_SECONDS
+    if heartbeat_due:
+        timers[job.id] = now
+        _send_heartbeat(job, config, client)
+
+    if job.interruption_kind != "backup_unreachable":
+        if now - timers.get(f"{job.id}:probe", float("-inf")) < PROBE_INTERVAL_SECONDS:
+            return
+        timers[f"{job.id}:probe"] = now
+
+    entries = [e for e in job.mapped_devices if still_on_overlay(job.target_vmid, e["slot"], config.overlay_storage_id)]
+    gone = [e["slot"] for e in entries if stable_device.exists(e["unit"]) is False]
+    if gone:
+        client.report_instant_recovery_status(
+            job.id,
+            "lost",
+            error=(
+                f"The backup mapping of {', '.join(gone)} is gone (the node was restarted). The VM can't be continued. "
+                f"Its writes are kept in {overlay_dir_for(config, job.target_vmid)} until you discard it."
+            ),
+        )
+        return
+
+    def interrupted(error: str) -> None:
+        client.report_instant_recovery_status(
+            job.id, "interrupted", error=error, interruption_kind="backup_unreachable"
+        )
+        repair(error)
+
+    def repair(reported_error: str | None) -> None:
+        try:
+            _reconnect(job, entries, config, client, timers, now=now, probe=probe)
+        except (InstantRecoveryError, StableDeviceError, PbsClientError, PveClientError) as exc:
+            logger.info("instant-recovery: plan %s is still interrupted: %s", job.id, exc)
+            message = str(exc)[:4000]
+            if message != reported_error:
+                client.report_instant_recovery_status(
+                    job.id, "interrupted", error=message, interruption_kind="backup_unreachable"
+                )
+
+    if job.interruption_kind == "backup_unreachable":
+        repair(job.interruption_error)
+        return
+
+    unreachable = bool(job.pbs_host and job.pbs_port) and not _pbs_reachable(job.pbs_host, job.pbs_port)
+    broken: list[str] = []
+    for entry in entries:
+        key = f"{job.id}:{entry['slot']}"
+        if is_active(entry["unit"]) is False:
+            result: bool | None = False
+        elif unreachable:
+            result = probe(entry["stable_device"], timeout=UNREACHABLE_PROBE_TIMEOUT_SECONDS)
+        else:
+            result = probe(entry["stable_device"])
+        if result is True:
+            failures.pop(key, None)
+        elif result is False:
+            failures[key] = failures.get(key, 0) + 1
+            if unreachable or failures[key] >= LOST_AFTER_FAILED_PROBES:
+                broken.append(entry["slot"])
+                break  # every disk is mapped again anyway
+    if broken:
+        for slot in broken:
+            failures.pop(f"{job.id}:{slot}", None)
+        logger.warning("instant-recovery: plan %s can't read its backup (%s)", job.id, ", ".join(broken))
+        interrupted(f"Reading the backup of {', '.join(broken)} fails.")
+        return
+    if any(f"{job.id}:{e['slot']}" in failures for e in entries):
+        return  # one failed read: the next probe decides
+
+    # The probes work, but QEMU paused the VM on a disk error all the same. The
+    # PBS client keeps the last 8 chunks (32 MiB) in memory, so a dead mapping of
+    # a small disk can pass a probe: map everything again once. If the VM stops
+    # again right after, it is a damaged chunk in the backup or no space left for
+    # its writes, and resuming would loop -- that is left to the operator.
+    try:
+        paused = vm_run_state(job.target_vmid) == IO_ERROR_STATE
+    except PveClientError:
+        return
+    repaired_at = timers.get(f"{job.id}:repaired", float("-inf"))
+    if paused and job.interruption_kind is None and now - repaired_at > DISK_ERROR_REPEATED_SECONDS:
+        interrupted("The VM stopped on a disk error. Its backup is mapped again.")
+    elif paused and job.interruption_kind is None:
+        client.report_instant_recovery_status(
+            job.id,
+            "interrupted",
+            error=(
+                "The VM is paused after a disk error although its backup is readable: the overlay storage is full, or "
+                "the backup is damaged at this place (verify it on PBS). Free up space and resume the VM in PVE, or "
+                "discard it and use another backup."
+            ),
+            interruption_kind="disk_error",
+        )
+    elif not paused and job.interruption_kind == "disk_error":
+        client.report_instant_recovery_status(job.id, "recovered")
+
+
+def _pbs_reachable(host: str, port: int) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=PBS_CONNECT_TIMEOUT_SECONDS):
+            return True
+    except OSError:
+        return False
+
+
+def _stop_scope(unit: str) -> None:
+    """Kills the `map` process. SIGKILL, because one waiting for a dead
+    connection doesn't react to its own `unmap`; its death also ends every read
+    that hangs in it."""
+    if scope_active(unit) is False:
+        return
+    try:
+        subprocess.run(  # noqa: S603 - fixed argument list, no shell
+            ["systemctl", "kill", "--signal=SIGKILL", f"{unit}.scope"],
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise InstantRecoveryError(f"Could not stop the old mapping {unit}: {exc}") from exc
+    deadline = time.monotonic() + SCOPE_STOP_TIMEOUT_SECONDS
+    while scope_active(unit) is not False:
+        if time.monotonic() > deadline:
+            raise InstantRecoveryError(f"The old mapping {unit} does not stop.")
+        time.sleep(0.2)
+
+
+def _release_mapping(entry: dict, token: str) -> None:
+    """Takes a broken mapping out from under the stable device. Safe to repeat."""
+    unit = entry["unit"]
+    _stop_scope(unit)
+    loop = stable_device.loop_device(unit)
+    if loop is None:
+        return
+    stable_device.disconnect(unit)
+    stable_device.remove_holders(loop)
+    try:
+        unmap(loop, token=token)
+    except PbsClientError as exc:  # `_map_again` cleans up what is left
+        logger.info("instant-recovery: unmapping the dead %s: %s", loop, exc)
+
+
+def _map_again(
+    entry: dict, claim: InstantRecoveryClaim, repository: str, token: str, probe: Callable[[str], bool | None]
+) -> str:
+    archive = entry["archive"]
+
+    def attempt() -> str:
+        return map_snapshot(
+            repository,
+            claim.snapshot_path,
+            archive,
+            namespace=claim.pbs_namespace,
+            token=token,
+            keyfile=claim.encryption_keyfile,
+            scope_unit=entry["unit"],
+        ).device_path
+
+    try:
+        return attempt()
+    except PbsCommandFailedError as exc:
+        if "already mapped" not in exc.stderr:
+            raise InstantRecoveryError(f"Mapping {entry['slot']} again failed: {exc.stderr.strip()}") from exc
+    # Left over from an attempt that was cut short. Only a mapping that can't be
+    # read is removed: the name does not contain the namespace, so a working one
+    # may belong to something else.
+    wanted = f"{claim.snapshot_path}/{archive.removesuffix('.fidx')}"
+    for loop, name in list_mappings().items():
+        if name.removesuffix(".fidx").endswith(wanted) and probe(loop) is False:
+            stable_device.remove_holders(loop)
+            unmap(loop, token=token)
+    return attempt()
+
+
+def _reconnect(
+    job: InstantRecoveryJob,
+    entries: list[dict],
+    config: LabAgentConfig,
+    client: LabAgentClient,
+    timers: dict[str, float],
+    *,
+    now: float,
+    probe: Callable[[str], bool | None],
+) -> None:
+    """One attempt to map every disk again and continue the VM. Raises with the
+    reason when it has to be tried again. Every mapping from before the
+    interruption is replaced, also one that still answers: they all read from the
+    same PBS, and the client's chunk cache can hide a dead connection. `timers`
+    remembers which are new (forgotten by a restarted agent: it maps them once
+    more, which the paused VM does not notice)."""
+    _, _, token = config.pbs_token.partition(":")
+    token_id = config.pbs_token.partition(":")[0]
+    prefix = f"{job.id}:mapped:"
+    broken = [e for e in entries if prefix + e["slot"] not in timers or probe(e["stable_device"]) is not True]
+    for entry in broken:
+        _release_mapping(entry, token)
+    if broken:
+        if job.pbs_host and job.pbs_port and not _pbs_reachable(job.pbs_host, job.pbs_port):
+            raise InstantRecoveryError(f"PBS {job.pbs_host}:{job.pbs_port} is not reachable.")
+        claim = client.reconnect_instant_recovery(job.id)
+        repository = _repository(token_id, claim)
+        for entry in broken:
+            loop = _map_again(entry, claim, repository, token, probe)
+            client.report_instant_recovery_progress(job.id, mapped_device={**entry, "device": loop})
+            stable_device.connect(entry["unit"], loop)
+            timers[prefix + entry["slot"]] = now
+            logger.info("instant-recovery: plan %s: %s mapped again on %s", job.id, entry["slot"], loop)
+    # Only a VM QEMU paused itself: one the operator paused stays paused.
+    if vm_run_state(job.target_vmid) == IO_ERROR_STATE:
+        resume_vm(job.target_vmid)
+    client.report_instant_recovery_status(job.id, "recovered")
+    timers[f"{job.id}:repaired"] = now
+    for key in [k for k in timers if k.startswith(prefix)]:
+        del timers[key]
+    logger.info("instant-recovery: plan %s continues from its backup", job.id)
 
 
 # --- finish / discard ---------------------------------------------------------
@@ -563,6 +867,12 @@ def watch_instant_recovery(
 def _unmap_all(job: InstantRecoveryJob, token: str) -> list[str]:
     errors: list[str] = []
     for entry in job.mapped_devices:
+        if entry.get("stable_device"):
+            try:
+                _remove_stable(entry, token)
+            except (InstantRecoveryError, StableDeviceError, PbsClientError) as exc:
+                errors.append(f"{entry.get('slot')}: {exc}")
+            continue
         device = str(entry.get("device") or "")
         unit = str(entry.get("unit") or "")
         if unit and scope_active(unit) is False:
@@ -572,6 +882,18 @@ def _unmap_all(job: InstantRecoveryJob, token: str) -> list[str]:
         except PbsClientError as exc:
             errors.append(f"{device}: {exc}")
     return errors
+
+
+def _remove_stable(entry: dict, token: str) -> None:
+    """The stable device, then the mapping under it (the one it points at now:
+    the reported number may be outdated if the agent stopped mid-repair)."""
+    unit = entry["unit"]
+    loop = stable_device.loop_device(unit) if stable_device.exists(unit) else None
+    stable_device.remove(unit)
+    if scope_active(unit) is False:
+        return
+    stable_device.remove_holders(loop or entry["device"])
+    unmap(loop or entry["device"], token=token)
 
 
 def finish_instant_recovery(job: InstantRecoveryJob, config: LabAgentConfig, client: LabAgentClient) -> None:
@@ -602,6 +924,10 @@ def finish_instant_recovery(job: InstantRecoveryJob, config: LabAgentConfig, cli
         options = {"description": f"Recovered by RESURGAM Instant Recovery {job.id}; disks moved to storage."}
         if tags:
             options["tags"] = ";".join(tags)
+        # Back to PVE's default error handling (from the VM's next start).
+        for slot, value in current.items():
+            if _DISK_SLOT_RE.match(slot) and any(action in value.split(",") for action in _ERROR_ACTIONS):
+                options[slot] = ",".join(_without_error_actions(value.split(",")))
         set_vm_options(job.target_vmid, options)
         if not tags:
             delete_vm_options(job.target_vmid, ["tags"])
@@ -639,10 +965,15 @@ def discard_instant_recovery(job: InstantRecoveryJob, config: LabAgentConfig, cl
                     ),
                 )
                 return
+            if job.interruption_kind == "backup_unreachable":
+                # Reads hanging in a dead mapping would keep QEMU from stopping.
+                for entry in job.mapped_devices:
+                    if entry.get("stable_device") and stable_device.exists(entry["unit"]):
+                        _release_mapping(entry, pbs_secret)
             if status != "stopped":
                 stop_vm(job.target_vmid)
             destroy_vm(job.target_vmid)
-    except PveClientError as exc:
+    except (InstantRecoveryError, StableDeviceError, PveClientError) as exc:
         client.report_instant_recovery_status(job.id, "discard_failed", error=str(exc))
         return
     errors = _unmap_all(job, pbs_secret)

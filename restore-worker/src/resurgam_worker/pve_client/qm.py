@@ -640,3 +640,29 @@ def vm_status(vmid: int, *, binary: str = _QM_BINARY) -> str | None:
         raise PveCommandFailedError(command, result.returncode, result.stderr)
     _, _, status = result.stdout.strip().partition(":")
     return status.strip() or None
+
+
+def vm_run_state(vmid: int, *, binary: str = _QM_BINARY) -> str | None:
+    """QEMU's own state from `qm status --verbose` (`qmpstatus: running`,
+    `paused`, `io-error`, ...); None when PVE reports none. `qm status` alone
+    says `running` for a VM QEMU paused after a disk error."""
+    binary_path = _resolve_binary(binary)
+    command = [binary_path, "status", str(vmid), "--verbose"]
+    result = _run(command)
+    if result.returncode != 0:
+        raise PveCommandFailedError(command, result.returncode, result.stderr)
+    for line in result.stdout.splitlines():
+        key, sep, value = line.partition(":")
+        if sep and key.strip() == "qmpstatus":
+            return value.strip() or None
+    return None
+
+
+def resume_vm(vmid: int, *, binary: str = _QM_BINARY) -> None:
+    """`qm resume` -- continues a paused VM; QEMU repeats the disk requests that
+    failed under `rerror=stop` / `werror=stop`."""
+    binary_path = _resolve_binary(binary)
+    command = [binary_path, "resume", str(vmid)]
+    result = _run(command)
+    if result.returncode != 0:
+        raise PveCommandFailedError(command, result.returncode, result.stderr)

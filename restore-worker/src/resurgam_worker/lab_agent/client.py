@@ -198,6 +198,11 @@ class InstantRecoveryJob(BaseModel):
     vm_created: bool = False
     mapped_devices: list[dict] = []
     snapshot_path: str
+    # Set while the VM is paused because its backup can't be read.
+    interruption_kind: Literal["backup_unreachable", "disk_error"] | None = None
+    interruption_error: str | None = None
+    pbs_host: str | None = None
+    pbs_port: int | None = None
 
 
 class InstantRecoveryClaim(BaseModel):
@@ -465,6 +470,14 @@ class LabAgentClient:
             raise LabAgentApiError(response.status_code, response.text)
         return InstantRecoveryClaim.model_validate(response.json())
 
+    def reconnect_instant_recovery(self, plan_id: str) -> InstantRecoveryClaim:
+        """What mapping the backup again needs (incl. the encryption key), for a
+        VM reported as `interrupted`."""
+        response = self._client.post(f"/lab-agent/instant-recovery-jobs/{plan_id}/reconnect")
+        if response.status_code != 200:
+            raise LabAgentApiError(response.status_code, response.text)
+        return InstantRecoveryClaim.model_validate(response.json())
+
     def report_instant_recovery_progress(self, plan_id: str, **fields: Any) -> None:
         """One of `mapped_device`, `overlay_volume`, `imported_volume` (dicts),
         `vm_created` (bool) or `phase` ("starting") -- whatever just came into
@@ -477,13 +490,26 @@ class LabAgentClient:
     def report_instant_recovery_status(
         self,
         plan_id: str,
-        status: Literal["running", "failed", "lost", "finished", "finish_failed", "discarded", "discard_failed"],
+        status: Literal[
+            "running",
+            "failed",
+            "lost",
+            "interrupted",
+            "recovered",
+            "finished",
+            "finish_failed",
+            "discarded",
+            "discard_failed",
+        ],
         *,
         error: str | None = None,
         cleaned_up: bool = False,
         skipped_disks: list[str] | None = None,
+        interruption_kind: Literal["backup_unreachable", "disk_error"] | None = None,
     ) -> None:
         body: dict = {"status": status, "cleaned_up": cleaned_up}
+        if interruption_kind is not None:
+            body["interruption_kind"] = interruption_kind
         if error is not None:
             body["error"] = error[:4000]
         if skipped_disks:

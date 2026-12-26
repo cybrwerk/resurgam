@@ -1,7 +1,8 @@
 # 0030 — Instant Recovery: run a VM straight from its PBS backup, then move it to real storage live
 
-Status: Accepted (2026-11-16) — built in 0.2.13 (2026-11-17), live-tested 2026-11-20, fixes in 0.2.14. Open:
-a PBS outage still ends a running VM's disks for good; 0.2.14 detects and reports it (see "Live verification results")
+Status: Accepted (2026-11-16) — built in 0.2.13 (2026-11-17), live-tested 2026-11-20, fixes in 0.2.14.
+Since 0.3.9 a PBS outage pauses the VM instead of ending its disks (§8); checked with a real PBS and QEMU, not yet on
+a real PVE node
 
 ## Context
 
@@ -142,6 +143,53 @@ it, the mapping process or the node goes away, the guest gets I/O errors. Measur
 cluster requires it; every step audited (start, network decision incl. the original-VM check result, move,
 discard).
 
+### 8. A PBS outage pauses the VM (added 2026-12-26, 0.3.9)
+
+`proxmox-backup-client map` never reconnects (live verification, check 6). So the mapping is replaced:
+
+- **Pause.** The overlay disks get `rerror=stop,werror=stop`: QEMU pauses the VM (`io-error`) and repeats the failed
+  request on resume, so the guest never sees the error. `werror` too, because a write to part of a qcow2 cluster
+  first reads the rest from the backup. Both options are removed when the move is finished; an `rerror`/`werror` the
+  original VM had is not restored.
+- **Swap.** A device-mapper device (`/dev/mapper/resurgam-ir-<plan>-<slot>`, read-only) sits between the overlay and
+  `/dev/loopN`. The agent kills the dead `map` process (this ends reads that hang in it), switches the device to the
+  `error` target, unmaps the loop device, maps the archive again and points the device at the new loop. The `error`
+  step is needed because `map` refuses an archive that is still mapped.
+- **Resume.** `qm resume`, only when QEMU paused the VM itself (`qmpstatus: io-error`).
+
+Details that matter:
+
+- **Detection takes under 30 s**, because a Linux guest gives up on a hanging disk after that. Every 10 s the agent
+  checks the PBS port and reads 4 KiB from each disk. Port unreachable plus one failed read (5 s) is enough. While PBS
+  answers, two failed reads (30 s each) are needed: `map` serves one read at a time, so a busy PBS can be slow.
+- **Every disk is mapped again**, also one that still answers: the PBS client keeps 8 chunks (32 MiB) in memory, and a
+  probe of a small disk succeeded on a dead connection.
+- **The agent keeps no key.** While the plan is interrupted it can fetch what the mapping needs from
+  `POST /lab-agent/instant-recovery-jobs/{id}/reconnect`. The outage is reported before anything is changed.
+- **The host activates LVM it finds on a guest disk** (whole disk as physical volume; `69-lvm.rules`), which keeps the
+  loop device busy. The agent removes such volumes before unmapping.
+- **`map` exits 0 when it fails**; the reason is only on stderr.
+- **No endless loop.** If the VM stops on a disk error again within 10 minutes of a repair although the backup is
+  readable (damaged chunk, overlay storage full), it stays paused and the operator decides (`disk_error`).
+- The plan keeps its status and gets `interrupted_since`, `interruption_kind`, `interruption_error`,
+  `interruption_count` (migration 0087) and the critical alarm `instant_recovery_interrupted`. Move is refused while
+  interrupted; Discard works. A disk move that runs during the outage fails and has to be started again.
+
+Limits: a node restart still loses the VM. While PBS is down, nothing protects the snapshot: a prune job that runs
+before the agent has mapped it again can delete it. A VM started by an older agent has no device-mapper device and
+behaves as before.
+
+**Rejected:** NBD with reconnect (a second read path next to `map`), replacing the backing file through QMP (needs
+PVE's own QEMU monitor and block node names).
+
+**Test (2026-12-26):** throwaway Debian 13 VM with PBS 4.2.16 and QEMU 10.0, `qm` replaced by a script; the real agent
+code ran a Debian guest with three disks (virtio-scsi, SATA, one LVM physical volume) that kept reading, writing and
+comparing data. PBS killed; packets to PBS dropped; agent stopped between mapping and swapping; agent process
+replaced; discard during the outage. The guest saw no I/O error and no wrong data in any run.
+
+**Still to check on a real PVE node:** `rerror`/`werror` through `qm create`, `qm resume` from `io-error`, a move
+interrupted by the outage, removal of the two options after the move, a Windows guest.
+
 ## Confirmed by the user (2026-11-16)
 
 - VMs only; containers stay out of scope.
@@ -220,7 +268,7 @@ first live pairing; it worked).
    and raises the "failed with leftovers" alarm; (b) the risk text in the panel and the manual says a PBS
    restart or a short outage ends the VM's disks for good. Still open: (c) evaluate `rerror=stop` on the
    overlay drives plus a re-map onto a stable backing path, so a short PBS outage pauses the VM instead
-   of killing it.
+   of killing it -- done in 0.3.9, see §8.
 7. **Pass.** Original network refused for VM 105 (running), allowed for VM 104 (stopped, MACs kept);
    the VM 104 plan was only created, never executed.
 

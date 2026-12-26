@@ -477,6 +477,11 @@ export interface InstantRecoveryState {
   overlay_bytes: number | null;
   overlay_storage_total_bytes: number | null;
   overlay_storage_free_bytes: number | null;
+  /** Since when the backup can't be read (the VM is paused); null = all fine. */
+  interrupted_since: string | null;
+  interruption_kind: "backup_unreachable" | "disk_error" | null;
+  interruption_error: string | null;
+  interruption_count: number;
   move_disks: InstantRecoveryMoveDisk[];
   move_bwlimit_kib: number | null;
   last_error: string | null;

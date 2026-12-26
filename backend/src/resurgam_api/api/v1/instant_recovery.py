@@ -74,13 +74,19 @@ def move_instant_recovery_to_storage(
     after another, source overlay deleted after each copy). Afterwards the agent
     unmaps the backup and the VM is an ordinary VM (`completed`).
 
-    Allowed in `running_from_backup` -- also to retry after a failed disk move
+    Allowed in `running_from_backup` and not while interrupted -- also to retry after a failed disk move
     (disks already moved are skipped). Progress: `instant_recovery.move_disks`."""
     plan = _instant_plan(db, plan_id, user)
     if plan.execution_status != S.RUNNING_FROM_BACKUP.value:
         raise ResurgamApiError(
             code="not_running_from_backup",
             message="Move to storage is only possible while the VM runs from the backup.",
+            status_code=409,
+        )
+    if plan.ir_interrupted_since is not None:
+        raise ResurgamApiError(
+            code="instant_recovery_interrupted",
+            message="The VM is paused because its backup can't be read. Move it once it continues.",
             status_code=409,
         )
     if not plan.ir_overlay_volumes:
@@ -164,6 +170,33 @@ def _snapshot_path_for(db: Session, plan: RestorePlan) -> str:
     return snapshot_path(group.backup_type, group.backup_id, snapshot.snapshot_time)
 
 
+def _pbs_of(db: Session, plan: RestorePlan) -> tuple[BackupGroup, Datastore, PbsInstance]:
+    group = db.get(BackupGroup, plan.backup_group_id)
+    datastore = db.get(Datastore, group.datastore_id)
+    return group, datastore, db.get(PbsInstance, datastore.pbs_instance_id)
+
+
+def _claim_for(db: Session, settings: Settings, plan: RestorePlan) -> InstantRecoveryClaimOut:
+    group, datastore, pbs = _pbs_of(db, plan)
+    return InstantRecoveryClaimOut(
+        id=plan.id,
+        target_node=plan.target_node,
+        target_vmid=plan.target_vmid,
+        target_storage=plan.target_storage,
+        name=plan.temp_name,
+        pbs_host=pbs.host,
+        pbs_port=pbs.port,
+        pbs_datastore=datastore.name,
+        pbs_namespace=group.namespace or "",
+        snapshot_path=_snapshot_path_for(db, plan),
+        network_mode=plan.network_mode,
+        network_bridge=plan.network_bridge,
+        keep_mac=plan.ir_keep_mac,
+        min_free_bytes=lifecycle.MIN_FREE_BYTES,
+        encryption_keyfile=_resolve_encryption_keyfile(db, settings, db.get(BackupSnapshot, plan.backup_snapshot_id)),
+    )
+
+
 def _plan_for_agent(db: Session, plan_id: uuid.UUID, cluster: PveCluster) -> RestorePlan:
     plan = db.query(RestorePlan).filter_by(id=plan_id).with_for_update().one_or_none()
     if plan is None or plan.pve_cluster_id != cluster.id or plan.method != RestorePlanMethod.INSTANT.value:
@@ -195,6 +228,7 @@ def list_instant_recovery_jobs(
     for plan in plans:
         if plan.ir_next_attempt_at is not None and plan.ir_next_attempt_at > now:
             continue
+        _group, _datastore, pbs = _pbs_of(db, plan)
         jobs.append(
             InstantRecoveryAgentJobOut(
                 id=plan.id,
@@ -205,6 +239,10 @@ def list_instant_recovery_jobs(
                 vm_created=plan.ir_vm_created,
                 mapped_devices=[InstantRecoveryMappedDevice.model_validate(d) for d in plan.ir_mapped_devices or []],
                 snapshot_path=_snapshot_path_for(db, plan),
+                interruption_kind=plan.ir_interruption_kind,
+                interruption_error=plan.ir_interruption_error,
+                pbs_host=pbs.host,
+                pbs_port=pbs.port,
             )
         )
     return jobs
@@ -226,26 +264,7 @@ def claim_instant_recovery_job(
     plan = _plan_for_agent(db, plan_id, cluster)
     if plan.execution_status != S.QUEUED.value:
         raise ResurgamApiError(code="not_queued", message="This Instant Recovery is not queued.", status_code=409)
-    group = db.get(BackupGroup, plan.backup_group_id)
-    datastore = db.get(Datastore, group.datastore_id)
-    pbs = db.get(PbsInstance, datastore.pbs_instance_id)
-    claim = InstantRecoveryClaimOut(
-        id=plan.id,
-        target_node=plan.target_node,
-        target_vmid=plan.target_vmid,
-        target_storage=plan.target_storage,
-        name=plan.temp_name,
-        pbs_host=pbs.host,
-        pbs_port=pbs.port,
-        pbs_datastore=datastore.name,
-        pbs_namespace=group.namespace or "",
-        snapshot_path=_snapshot_path_for(db, plan),
-        network_mode=plan.network_mode,
-        network_bridge=plan.network_bridge,
-        keep_mac=plan.ir_keep_mac,
-        min_free_bytes=lifecycle.MIN_FREE_BYTES,
-        encryption_keyfile=_resolve_encryption_keyfile(db, settings, db.get(BackupSnapshot, plan.backup_snapshot_id)),
-    )
+    claim = _claim_for(db, settings, plan)
     now = datetime.now(UTC)
     plan.execution_status = S.MAPPING.value
     plan.ir_claimed_at = now
@@ -253,6 +272,31 @@ def claim_instant_recovery_job(
     lifecycle.record_audit(db, plan, "instant_recovery_claimed", actor_user_id=None, detail={"node": plan.target_node})
     db.commit()
     return claim
+
+
+@agent_router.post("/instant-recovery-jobs/{plan_id}/reconnect", response_model=InstantRecoveryClaimOut)
+def reconnect_instant_recovery(
+    plan_id: Annotated[
+        uuid.UUID,
+        Path(description="Restore plan ID of the Instant Recovery, from `GET /lab-agent/instant-recovery-jobs`."),
+    ],
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
+) -> InstantRecoveryClaimOut:
+    """What mapping the backup again needs, including the PBS encryption key if
+    any -- the agent never stores it. Only while the plan is `interrupted` with
+    `backup_unreachable`. Changes nothing."""
+    cluster = _require_lab_agent(db, authorization)
+    plan = _plan_for_agent(db, plan_id, cluster)
+    if (
+        plan.execution_status not in lifecycle.RUNNING_FROM_BACKUP_STATUSES
+        or plan.ir_interruption_kind != "backup_unreachable"
+    ):
+        raise ResurgamApiError(
+            code="not_interrupted", message="This VM is not waiting for its backup.", status_code=409
+        )
+    return _claim_for(db, settings, plan)
 
 
 @agent_router.post("/instant-recovery-jobs/{plan_id}/progress", status_code=204)
@@ -269,6 +313,17 @@ def report_instant_recovery_progress(
     volume, the VM itself), so a discard always knows what exists."""
     cluster = _require_lab_agent(db, authorization)
     plan = _plan_for_agent(db, plan_id, cluster)
+    if body.mapped_device is not None and plan.execution_status in lifecycle.RUNNING_FROM_BACKUP_STATUSES:
+        if plan.ir_interruption_kind != "backup_unreachable":
+            raise ResurgamApiError(
+                code="not_interrupted", message="This VM is not waiting for its backup.", status_code=409
+            )
+        plan.ir_mapped_devices = [
+            body.mapped_device.model_dump() if d["slot"] == body.mapped_device.slot else d
+            for d in plan.ir_mapped_devices or []
+        ]
+        db.commit()
+        return
     if plan.execution_status not in (S.MAPPING.value, S.STARTING.value):
         raise ResurgamApiError(code="not_starting", message="This Instant Recovery is not starting.", status_code=409)
     if body.mapped_device is not None:
@@ -295,7 +350,8 @@ def report_instant_recovery_status(
     db: Session = Depends(get_db),
     authorization: str | None = Header(default=None, description="`Bearer <lab agent token>`."),
 ) -> None:
-    """The outcome of a start, finish or discard, or a lost mapping."""
+    """The outcome of a start, finish or discard, or that a running VM can't read
+    its backup (`interrupted`), can again (`recovered`) or never will (`lost`)."""
     cluster = _require_lab_agent(db, authorization)
     plan = _plan_for_agent(db, plan_id, cluster)
     now = datetime.now(UTC)
@@ -304,6 +360,8 @@ def report_instant_recovery_status(
         "running": (S.MAPPING.value, S.STARTING.value),
         "failed": (S.MAPPING.value, S.STARTING.value),
         "lost": (S.RUNNING_FROM_BACKUP.value, S.MOVING_DISKS.value),
+        "interrupted": (S.RUNNING_FROM_BACKUP.value, S.MOVING_DISKS.value),
+        "recovered": (S.RUNNING_FROM_BACKUP.value, S.MOVING_DISKS.value),
         "finished": (S.FINISHING.value,),
         "finish_failed": (S.FINISHING.value,),
         "discarded": (S.DISCARDING.value,),
@@ -332,12 +390,33 @@ def report_instant_recovery_status(
         detail["cleaned_up"] = body.cleaned_up
     elif body.status == "lost":
         lifecycle.fail(plan, body.error or "The backup mapping is gone.", now=now)
+        lifecycle.clear_interruption(plan)
         action = "instant_recovery_mapping_lost"
+    elif body.status == "interrupted":
+        kind = body.interruption_kind or "backup_unreachable"
+        plan.ir_interruption_error = body.error
+        if plan.ir_interruption_kind == kind:  # only a new reason: no second audit event
+            db.commit()
+            return
+        if plan.ir_interrupted_since is None:
+            plan.ir_interrupted_since = now
+            plan.ir_interruption_count += 1
+        plan.ir_interruption_kind = kind
+        action = "instant_recovery_interrupted"
+        detail["kind"] = kind
+    elif body.status == "recovered":
+        if plan.ir_interrupted_since is None:
+            return
+        detail["kind"] = plan.ir_interruption_kind
+        detail["seconds"] = int((now - plan.ir_interrupted_since).total_seconds())
+        lifecycle.clear_interruption(plan)
+        action = "instant_recovery_resumed"
     elif body.status in ("finished", "discarded"):
         plan.execution_status = S.COMPLETED.value if body.status == "finished" else S.DISCARDED.value
         plan.execution_completed_at = now
         plan.ir_ended_at = now
         plan.ir_mapped_devices = []
+        lifecycle.clear_interruption(plan)
         plan.ir_last_error = None
         plan.ir_next_attempt_at = None
         if body.status == "discarded":

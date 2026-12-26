@@ -6,6 +6,15 @@ the signed update bundle, where the appliance's Updates page shows it before you
 
 ## Unreleased
 
+- **Instant Recovery survives a PBS outage.** If PBS restarts or the network to it is gone, a VM running
+  from its backup is now paused and continues by itself once PBS is back; the guest sees no disk error.
+  Before, its disks stopped working for good and only Discard was left. The panel shows "Paused" with the
+  reason, and there is a new critical alarm (`instant_recovery_interrupted`). If the node restarts, the VM
+  is still lost. Needs the lab agent from this release; VMs already running from a backup keep the old
+  behaviour. See ADR 0030 §8.
+- **Failed mappings show the real reason.** Recovery Lab, Disk Mounts and Instant Recovery said "failed to
+  parse output" when PBS refused to map a backup; now they show its message, e.g. "snapshot does not
+  exist".
 - **Backup plans are in the configuration export.** Each plan comes with the PVE and PBS jobs it manages,
   so after an import on a new appliance the plan takes over those jobs instead of creating a second pair.
   A job another plan already manages is reported as a conflict. Drift is not exported; the next check

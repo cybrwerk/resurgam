@@ -13,6 +13,7 @@ import type {
 } from "../api/types";
 import { renderWithProviders } from "../test/testUtils";
 import { RestoreCenterPage } from "./RestoreCenterPage";
+import { InstantRecoveryPanel } from "../components/InstantRecoveryPanel";
 
 vi.mock("../api/resources", () => ({
   customersApi: { list: vi.fn() },
@@ -187,6 +188,10 @@ const RUNNING_PLAN: RestorePlanOut = {
     overlay_bytes: 3 * 1024 ** 3,
     overlay_storage_total_bytes: 100 * 1024 ** 3,
     overlay_storage_free_bytes: 15 * 1024 ** 3,
+    interrupted_since: null,
+    interruption_kind: null,
+    interruption_error: null,
+    interruption_count: 0,
     move_disks: [],
     move_bwlimit_kib: null,
     last_error: null,
@@ -487,6 +492,26 @@ describe("RestoreCenterPage", () => {
     await waitFor(() => expect(restorePlansApi.execute).toHaveBeenCalledWith("plan-1"));
     await waitFor(() => expect(screen.getByText("Completed.")).toBeInTheDocument());
     expect(screen.getByText("The restore completed successfully.")).toBeInTheDocument();
+  });
+
+  it("shows an interrupted Instant Recovery and blocks the move until it continues", () => {
+    const interrupted: RestorePlanOut = {
+      ...RUNNING_PLAN,
+      instant_recovery: {
+        ...RUNNING_PLAN.instant_recovery!,
+        interrupted_since: "2026-01-03T01:00:00Z",
+        interruption_kind: "backup_unreachable",
+        interruption_error: "PBS pbs.example:8007 is not reachable.",
+        interruption_count: 1,
+      },
+    };
+    renderWithProviders(<InstantRecoveryPanel plan={interrupted} />);
+
+    expect(screen.getByText("Paused")).toBeInTheDocument();
+    expect(screen.getByText(/continues the VM by itself/)).toBeInTheDocument();
+    expect(screen.getByText("PBS pbs.example:8007 is not reachable.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Move to/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Discard/ })).toBeEnabled();
   });
 
   it("creates and starts an Instant Recovery, then moves it to storage", async () => {

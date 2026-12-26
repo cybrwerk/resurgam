@@ -17,6 +17,14 @@ class InstantRecoveryMappedDevice(BaseModel):
         description="systemd scope that keeps the mapping alive across agent restarts (without `.scope`).",
         pattern=r"^resurgam-ir-[0-9a-f-]{36}-[a-z0-9]{2,12}$",
     )
+    stable_device: str | None = Field(
+        default=None,
+        description=(
+            "Device-mapper device between the overlay and the loop device. With it a broken mapping can be replaced "
+            "while the VM exists; null for a VM started by an agent before 0.3.9."
+        ),
+        pattern=r"^/dev/mapper/resurgam-ir-[0-9a-f-]{36}-[a-z0-9]{2,12}$",
+    )
 
 
 class InstantRecoveryVolume(BaseModel):
@@ -43,6 +51,15 @@ class InstantRecoveryAgentJobOut(BaseModel):
         default_factory=list, description="Mappings created so far (what `finish`/`discard` must unmap)."
     )
     snapshot_path: str = Field(description="The backup, in proxmox-backup-client notation (`vm/116/2026-...Z`).")
+    interruption_kind: Literal["backup_unreachable", "disk_error"] | None = Field(
+        default=None,
+        description="Set while the VM is interrupted. On `backup_unreachable` the agent maps the backup again.",
+    )
+    interruption_error: str | None = Field(
+        default=None, description="The last reported reason (the agent reports it again only when it changes)."
+    )
+    pbs_host: str = Field(description="PBS host of the backup, to check whether it is reachable again.")
+    pbs_port: int = Field(description="PBS API port.")
 
 
 class InstantRecoveryClaimOut(BaseModel):
@@ -77,7 +94,10 @@ class InstantRecoveryClaimOut(BaseModel):
 class InstantRecoveryProgressRequest(BaseModel):
     """Exactly one resource per call, reported the moment it exists."""
 
-    mapped_device: InstantRecoveryMappedDevice | None = Field(default=None, description="A disk was just mapped.")
+    mapped_device: InstantRecoveryMappedDevice | None = Field(
+        default=None,
+        description="A disk was just mapped, or mapped again after an interruption (replaces the entry of that slot).",
+    )
     overlay_volume: InstantRecoveryVolume | None = Field(
         default=None, description="An overlay was just created on top of a mapped disk."
     )
@@ -89,14 +109,29 @@ class InstantRecoveryProgressRequest(BaseModel):
 
 
 class InstantRecoveryStatusRequest(BaseModel):
-    status: Literal["running", "failed", "lost", "finished", "finish_failed", "discarded", "discard_failed"] = Field(
+    status: Literal[
+        "running",
+        "failed",
+        "lost",
+        "interrupted",
+        "recovered",
+        "finished",
+        "finish_failed",
+        "discarded",
+        "discard_failed",
+    ] = Field(
         description=(
             "`running`: the VM started from the backup. `failed`: the start failed (`cleaned_up` says whether "
-            "everything was removed again). `lost`: a mapping of a running VM is gone. `finished`: unmapped after the "
+            "everything was removed again). `lost`: a mapping of a running VM is gone for good. "
+            "`interrupted`: the backup can't be read, the VM is paused (`interruption_kind`, `error`); may be repeated "
+            "with a new reason. `recovered`: it continues. `finished`: unmapped after the "
             "move. `discarded`: VM and overlays removed. `*_failed`: that attempt failed and is retried."
         )
     )
     error: str | None = Field(default=None, max_length=4000, description="What went wrong, for the operator.")
+    interruption_kind: Literal["backup_unreachable", "disk_error"] | None = Field(
+        default=None, description="For `interrupted`: what kind (default `backup_unreachable`)."
+    )
     cleaned_up: bool = Field(default=False, description="For `failed`: whether the agent removed what it created.")
     skipped_disks: list[str] = Field(
         default_factory=list, max_length=64, description="For `running`: devices of the original VM left out."

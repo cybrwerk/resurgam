@@ -60,10 +60,12 @@ class AlarmType(str, Enum):
     DATASTORE_FULL_SOON_WARNING = "datastore_full_soon_warning"
     # Instant Recovery (ADR 0030 §6): a VM still runs from its backup after the
     # cluster's `instant_recovery_alarm_hours`; the overlay storage is 80 % full;
-    # a failed Instant Recovery left a VM, overlays or mappings behind.
+    # a failed Instant Recovery left a VM, overlays or mappings behind; a VM is
+    # paused because its backup can't be read.
     INSTANT_RECOVERY_RUNNING_LONG = "instant_recovery_running_long"
     INSTANT_RECOVERY_OVERLAY_STORAGE = "instant_recovery_overlay_storage"
     INSTANT_RECOVERY_FAILED = "instant_recovery_failed"
+    INSTANT_RECOVERY_INTERRUPTED = "instant_recovery_interrupted"
     # Backup encryption (ADR 0031): a group's newest backup uses a different key
     # than the one before it (or switched between encrypted and unencrypted).
     BACKUP_KEY_CHANGED = "backup_key_changed"
@@ -271,6 +273,16 @@ def _instant_recovery_alarms(db: Session, visible: set[uuid.UUID] | None, now: d
                     "check it, then Discard.",
                 )
             continue
+
+        if plan.ir_interrupted_since is not None:
+            add(
+                AlarmType.INSTANT_RECOVERY_INTERRUPTED,
+                AlarmSeverity.CRITICAL,
+                f"{label}: the VM is paused after a disk error -- open the Instant Recovery for what to do."
+                if plan.ir_interruption_kind == "disk_error"
+                else f"{label}: the VM can't read its backup from PBS and is paused. It continues by itself once PBS "
+                "is reachable again.",
+            )
 
         cluster = db.get(PveCluster, plan.pve_cluster_id)
         hours = cluster.instant_recovery_alarm_hours if cluster else 24
