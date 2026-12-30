@@ -1,8 +1,8 @@
 # 0030 — Instant Recovery: run a VM straight from its PBS backup, then move it to real storage live
 
 Status: Accepted (2026-11-16) — built in 0.2.13 (2026-11-17), live-tested 2026-11-20, fixes in 0.2.14.
-Since 0.3.9 a PBS outage pauses the VM instead of ending its disks (§8); checked with a real PBS and QEMU, not yet on
-a real PVE node
+Since 0.3.9 a PBS outage pauses the VM instead of ending its disks (§8); live-tested
+on PVE 9.3 on 2026-12-30
 
 ## Context
 
@@ -187,8 +187,22 @@ code ran a Debian guest with three disks (virtio-scsi, SATA, one LVM physical vo
 comparing data. PBS killed; packets to PBS dropped; agent stopped between mapping and swapping; agent process
 replaced; discard during the outage. The guest saw no I/O error and no wrong data in any run.
 
-**Still to check on a real PVE node:** `rerror`/`werror` through `qm create`, `qm resume` from `io-error`, a move
-interrupted by the outage, removal of the two options after the move, a Windows guest.
+**Live test (2026-12-30, PVE 9.3.1, 0.3.9 test build):** a Windows 10 VM with one 40 GiB SATA disk ran from its
+backup without a network while files were written, read back and compared through its guest agent. Packets from the
+node to PBS were dropped twice:
+
+- *60 s while running:* paused (`io-error`) after about 23 s, continued about 8 s after PBS was back.
+- *About 50 s during "Move to storage":* the move failed with a mirror I/O error and left no volume behind; the VM
+  paused and continued by itself; a new move was refused meanwhile (409 `instant_recovery_interrupted`). The move
+  started again afterwards completed.
+- `rerror`/`werror=stop` survived `qm create` and were gone from the config after the move. The running QEMU process
+  keeps them until the VM's next restart, and until then `info block` shows a stale "I/O status: failed".
+- No failed or wrong read or write (2,424 writes, 14,544 reads); all 10,858 recorded blocks were identical on the
+  final disk; no disk or NTFS error in Windows' event log. No device, mapping or overlay file was left on the node.
+
+The guest agent didn't answer again after the VM was restarted from its new disk; Windows logged no reason (the copy's
+agent didn't start in the 2026-11-20 test either). Not live-tested: several disks, EFI/TPM or a full overlay storage
+together with an outage.
 
 ## Confirmed by the user (2026-11-16)
 
