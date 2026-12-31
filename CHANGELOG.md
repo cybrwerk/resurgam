@@ -4,7 +4,10 @@ Release notes for RESURGAM appliance releases. One `## <version>` section per re
 first -- `appliance/release/build-bundle.sh` copies the section for the version in `VERSION` into
 the signed update bundle, where the appliance's Updates page shows it before you apply it.
 
-## Unreleased
+## 0.3.9
+
+Instant Recovery survives a PBS outage, backup plans in the configuration export, and a prune simulator that
+matches PBS. Update the lab agent on your nodes too: the outage fix needs it.
 
 - **Instant Recovery survives a PBS outage.** If PBS restarts or the network to it is gone, a VM running
   from its backup is now paused and continues by itself once PBS is back; the guest sees no disk error.
