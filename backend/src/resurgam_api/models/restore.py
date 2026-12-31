@@ -198,6 +198,12 @@ class RestorePlan(Base, UUIDPrimaryKeyMixin, CreatedAtMixin):
     ir_overlay_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     ir_storage_total_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     ir_storage_free_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Paused because the backup can't be read (`backup_unreachable`: the agent maps
+    # it again and continues the VM; `disk_error`: needs the operator).
+    ir_interrupted_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ir_interruption_kind: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    ir_interruption_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ir_interruption_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     # Move to storage: [{"slot", "status": pending|running|done|failed, "upid", "error"}]
     ir_move_disks: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
     ir_move_bwlimit_kib: Mapped[int | None] = mapped_column(Integer, nullable=True)

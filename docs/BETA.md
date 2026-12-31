@@ -63,10 +63,9 @@ Older versions may work but are not tested. Please report what you run in your b
 - **Appliance image:** only a qcow2 image is available; an OVA export is planned.
 - **Instant Recovery** runs the VM straight from PBS until you move it to storage. While it does,
   the VM is only as fast as PBS can read (on a slow PBS a Windows guest can take ten minutes or
-  more to boot), and **if PBS restarts or the connection to it drops, the VM's disks stop working
-  for good**: the guest gets I/O errors, even after PBS is back. RESURGAM marks such a recovery as
-  failed within about two minutes; only *Discard* is left then. Move the VM to storage soon, and
-  don't restart PBS meanwhile. VMs only, no containers.
+  more to boot), and **if PBS or the connection to it is
+  gone, the VM is paused** until PBS is back, then it continues by itself. If the node restarts, the VM
+  is lost. Move the VM to storage soon. VMs only, no containers.
 - **Ephemeral file indexing** (a temporary copy of the VM booted from the backup) is
   **experimental**. Every run is a full boot straight from PBS, so it needs fast PBS reads: on slow
   PBS storage (e.g. a NAS over iSCSI) the copy's guest agent can stall for minutes and the run

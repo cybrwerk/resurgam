@@ -148,11 +148,22 @@ Starting one (`restore_operator` for the tenant, or platform admin):
    "Running from the backup" (usually a few minutes).
 
 While it runs from the backup the panel shows how much it has written and how full the overlay storage
-is. The VM depends on PBS, the network to it and the node. If PBS restarts or one of them is gone even
-briefly, the VM's disks stop working **for good**, even once PBS is back (`proxmox-backup-client map` does
-not reconnect): the guest gets I/O errors and hangs. The agent reads from each mapping once a minute and
-marks the Instant Recovery as failed after two failed reads (about two minutes); then only **Discard** is
-left. So move it to storage as soon as you can, and don't restart PBS meanwhile — alarms fire after the cluster's alarm hours and at 80 % overlay storage. The
+is. The VM depends on PBS, the network to it and the node:
+
+- **PBS or the network to it is gone:** the VM is paused and the panel shows "Paused". Once PBS is back,
+  the agent maps the backup again and continues the VM by itself, usually within seconds. The guest sees
+  no disk error, but its clock may be behind and its network connections may have timed out. "Move to
+  storage" is blocked meanwhile; a disk move that was running fails, start it again afterwards. Don't let
+  a prune job remove the backup during the outage: nothing protects it until it is mapped again.
+- **The VM is paused because of a disk error although PBS is fine:** the overlay storage is full, or the
+  backup is damaged. Free up space and resume the VM in PVE, or discard it and use another backup.
+- **The node restarts:** the VM is lost; only **Discard** is left.
+
+VMs started before 0.3.9 don't have this: for them an outage still ends the disks for good. It needs the
+lab agent from 0.3.9.
+
+Move it to storage as soon as you can — alarms fire while a VM is paused, after the cluster's alarm hours
+and at 80 % overlay storage. The
 PBS connection shows a warning, and setting its datastore to maintenance mode asks for confirmation.
 Every Instant Recovery that still uses a backup is listed under "VMs running from backups" in the
 Restore Center.

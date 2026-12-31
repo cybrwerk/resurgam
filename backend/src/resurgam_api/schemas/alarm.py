@@ -13,6 +13,7 @@ class AlarmOut(BaseModel):
             "`instant_recovery_running_long` (a VM runs from its backup longer than the cluster's alarm hours), "
             "`instant_recovery_overlay_storage` (the overlay storage of a VM running from its backup is >= 80 % full), "
             "`instant_recovery_failed` (a failed Instant Recovery left its VM or backup mapping behind), "
+            "`instant_recovery_interrupted` (a VM running from its backup is paused because the backup can't be read), "
             "`backup_key_changed` (a backup group's newest backup uses a different encryption key, or none, than "
             "the backup before it -- older and newer backups need different keys to restore), "
             "`encryption_key_missing` (backups in a datastore are encrypted with a key RESURGAM does not have -- "

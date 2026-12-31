@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -306,6 +307,22 @@ class InstantRecoveryStateOut(BaseModel):
     overlay_storage_free_bytes: int | None = Field(
         default=None, description="Free space on the agent's overlay storage."
     )
+    interrupted_since: datetime | None = Field(
+        default=None,
+        description="Since when the backup can't be read; the VM is paused at its next disk access. Null = all fine.",
+    )
+    interruption_kind: Literal["backup_unreachable", "disk_error"] | None = Field(
+        default=None,
+        description=(
+            "`backup_unreachable`: PBS or the network to it is gone; the agent keeps trying and continues the VM by "
+            "itself. `disk_error`: the VM is paused although the backup is readable (overlay storage full, damaged "
+            "backup); an operator has to act."
+        ),
+    )
+    interruption_error: str | None = Field(
+        default=None, description="Why the VM is paused, or why the last attempt to continue it failed."
+    )
+    interruption_count: int = Field(default=0, description="How often this VM was interrupted since its start.")
     move_disks: list[InstantRecoveryMoveDiskOut] = Field(
         default_factory=list, description="Per-disk progress of Move to storage (one disk after another)."
     )
@@ -330,6 +347,10 @@ class InstantRecoveryStateOut(BaseModel):
             overlay_bytes=plan.ir_overlay_bytes,
             overlay_storage_total_bytes=plan.ir_storage_total_bytes,
             overlay_storage_free_bytes=plan.ir_storage_free_bytes,
+            interrupted_since=plan.ir_interrupted_since,
+            interruption_kind=plan.ir_interruption_kind,
+            interruption_error=plan.ir_interruption_error,
+            interruption_count=plan.ir_interruption_count,
             move_disks=[InstantRecoveryMoveDiskOut.model_validate(d) for d in plan.ir_move_disks or []],
             move_bwlimit_kib=plan.ir_move_bwlimit_kib,
             last_error=plan.ir_last_error,

@@ -81,6 +81,7 @@ export function InstantRecoveryPanel({ plan, onChange }: InstantRecoveryPanelPro
     runningFromBackup &&
     state.last_heartbeat_at !== null &&
     Date.now() - new Date(state.last_heartbeat_at).getTime() > HEARTBEAT_STALE_MS;
+  const interrupted = runningFromBackup && state.interrupted_since !== null;
   const leftovers = state.disks.length > 0 || state.imported_volumes.length > 0;
   const canDiscard = status === "running_from_backup" || (status === "failed" && leftovers);
   const actionError = moveMutation.error ?? discardMutation.error;
@@ -89,12 +90,21 @@ export function InstantRecoveryPanel({ plan, onChange }: InstantRecoveryPanelPro
     <div className={styles.panel} data-testid="instant-recovery-panel">
       <div className={styles.headline}>
         <StatusBadge tone={instantRecoveryTone(status)} label={t(`instantRecovery.status_${status ?? "none"}`)} />
+        {interrupted && <StatusBadge tone="danger" label={t("instantRecovery.interruptedBadge")} />}
         <span className={styles.vm}>
           {plan.temp_name} · VM {plan.target_vmid} · {plan.target_node}
         </span>
       </div>
 
-      {runningFromBackup && <InlineAlert tone="info">{t("instantRecovery.riskNote")}</InlineAlert>}
+      {interrupted && (
+        <InlineAlert tone="danger">
+          {t(`instantRecovery.interrupted_${state.interruption_kind ?? "backup_unreachable"}`, {
+            since: new Date(state.interrupted_since!).toLocaleString(),
+          })}
+          {state.interruption_error && <div className="mutedText">{state.interruption_error}</div>}
+        </InlineAlert>
+      )}
+      {runningFromBackup && !interrupted && <InlineAlert tone="info">{t("instantRecovery.riskNote")}</InlineAlert>}
       {heartbeatStale && <InlineAlert tone="danger">{t("instantRecovery.agentSilent")}</InlineAlert>}
 
       <dl className="detailGrid">
@@ -124,6 +134,12 @@ export function InstantRecoveryPanel({ plan, onChange }: InstantRecoveryPanelPro
                 })}
               />
             </dd>
+          </>
+        )}
+        {state.interruption_count > 0 && (
+          <>
+            <dt>{t("instantRecovery.interruptions")}</dt>
+            <dd>{state.interruption_count}</dd>
           </>
         )}
         <dt>{t("instantRecovery.macAddresses")}</dt>
@@ -184,7 +200,7 @@ export function InstantRecoveryPanel({ plan, onChange }: InstantRecoveryPanelPro
           <button
             type="button"
             className="button buttonPrimary"
-            disabled={moveMutation.isPending}
+            disabled={moveMutation.isPending || interrupted}
             onClick={() => moveMutation.mutate()}
           >
             {t("instantRecovery.move", { storage: plan.target_storage })}
