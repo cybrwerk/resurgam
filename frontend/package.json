@@ -11,14 +11,14 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@tanstack/react-query": "^5.108.7",
-    "i18next": "^27.2.13",
-    "i18next-browser-languagedetector": "^8.3.1",
+    "@tanstack/react-query": "^5.108.9",
+    "i18next": "^27.2.16",
+    "i18next-browser-languagedetector": "^8.3.2",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-i18next": "^18.0.3",
-    "react-router-dom": "^7.18.7"
+    "react-i18next": "^18.0.4",
+    "react-router-dom": "^7.18.8"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^8.0.0",
@@ -27,10 +27,10 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-react": "^6.4.0",
     "jsdom": "^31.3.0",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.4",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
     "vitest": "^5.1.2"
   }
 }
