@@ -22,7 +22,7 @@ operators. This page explains what that means for you.
 ## Tested with
 
 - Proxmox Backup Server **4.2**
-- Proxmox VE **9.2**
+- Proxmox VE **9.2** and **9.3** (9.3.1)
 
 Older versions may work but are not tested. Please report what you run in your bug reports.
 

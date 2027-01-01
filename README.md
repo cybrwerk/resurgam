@@ -2,7 +2,7 @@
 
 <img src="logo/Resurgam-Logo%20mit%20gebrochenem%20Recovery-Bogen.png" alt="RESURGAM Backup Center" width="480" />
 
-*A Cyberwerk Project*
+*A cybrwerk Project*
 
 > Backups are promises. RESURGAM proves recovery.
 
