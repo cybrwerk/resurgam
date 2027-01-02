@@ -922,7 +922,7 @@ Der festgelegte Projektname lautet:
 
 Der zeitgesteuerte Restore-Test-Orchestrator wird als **RESURGAM Recovery Lab** bezeichnet.
 
-RESURGAM wird als eigenständige Produktmarke unter dem Endorsement **A Cyberwerk Project** geführt. Cyberwerk ist Projekt- und Community-Heimat; die Produktmarke bleibt visuell und funktional eigenständig.
+RESURGAM wird als eigenständige Produktmarke unter dem Endorsement **A cybrwerk Project** geführt. cybrwerk ist Projekt- und Community-Heimat; die Produktmarke bleibt visuell und funktional eigenständig.
 
 `Resurgam` bedeutet sinngemäss „Ich werde wieder auferstehen“ beziehungsweise „I shall rise again“. Der Name verweist zugleich auf Eric Balls gleichnamige symphonische Dichtung für Brass Band von 1950. Die Bedeutung passt zur zentralen Produktaussage: Ein Backup ist erst belastbar, wenn seine Wiederherstellung nachgewiesen wurde.
 
@@ -939,7 +939,7 @@ Bevorzugtes Brand Lockup:
 ```text
 RESURGAM
 BACKUP CENTER
-A CYBERWERK PROJECT
+A CYBRWERK PROJECT
 ```
 
 Der Name darf keine offizielle Zugehörigkeit zu Proxmox suggerieren. Website, Repository und Dokumentation müssen RESURGAM ausdrücklich als unabhängiges Community-Projekt beschreiben. Proxmox-Marken und -Logos dürfen nicht Bestandteil des RESURGAM-Logos werden.
@@ -961,11 +961,11 @@ resurgam-appliance
 Bevorzugte öffentliche Namespaces:
 
 ```text
-github.com/cyberwerk/resurgam
-ghcr.io/cyberwerk/resurgam-api
-ghcr.io/cyberwerk/resurgam-web
-ghcr.io/cyberwerk/resurgam-lab-agent
-resurgam.cyberwerk.ch
+github.com/cybrwerk/resurgam
+ghcr.io/cybrwerk/resurgam-api
+ghcr.io/cybrwerk/resurgam-web
+ghcr.io/cybrwerk/resurgam-lab-agent
+resurgam.cybrwerk.ch
 ```
 
 ### 25.2 Vorläufiger Brandcheck vom 5. September 2026
@@ -1031,7 +1031,7 @@ Visuelle Gewichtung:
 - Proxmox für kompakte technische Tabellen, Task-Logs und direkte Bedienbarkeit;
 - RESURGAM für Farbwelt, Recovery-Timeline und Markenidentität.
 
-Cyberwerk erscheint als zurückhaltendes Endorsement. Das Cyberwerk-Logo wird nicht mit dem RESURGAM-Signet verschmolzen. In kleinen UI-Kontexten darf das Endorsement entfallen; auf Website, Dokumentation, About-Seite und Release-Artefakten wird es sichtbar geführt.
+cybrwerk erscheint als zurückhaltendes Endorsement. Das cybrwerk-Logo wird nicht mit dem RESURGAM-Signet verschmolzen. In kleinen UI-Kontexten darf das Endorsement entfallen; auf Website, Dokumentation, About-Seite und Release-Artefakten wird es sichtbar geführt.
 
 ### 26.2 Navigation
 
@@ -1264,15 +1264,15 @@ Sichere Defaults:
 - unbeschriftete Icons für kritische Aktionen;
 - kundenseitige RBAC-Filterung ohne Backend-Prüfung.
 
-## 27. Cyberwerk-Projektmodell und Governance
+## 27. cybrwerk-Projektmodell und Governance
 
 ### 27.1 Projektzuordnung
 
-RESURGAM ist ein unabhängiges Open-Source-Projekt unter dem Dach von Cyberwerk.
+RESURGAM ist ein unabhängiges Open-Source-Projekt unter dem Dach von cybrwerk.
 
 Bevorzugte öffentliche Formulierung:
 
-> **RESURGAM is an independent open-source recovery orchestration project initiated by Cyberwerk.**
+> **RESURGAM is an independent open-source recovery orchestration project initiated by cybrwerk.**
 
 Datimo IT Solutions kann als Founding Sponsor, erster Referenzbetreiber und kommerzieller Supportpartner auftreten, besitzt aber keine exklusiven Produktfunktionen im offenen Core.
 
@@ -1280,7 +1280,7 @@ Datimo IT Solutions kann als Founding Sponsor, erster Referenzbetreiber und komm
 
 | Rolle | Verantwortung |
 |---|---|
-| Cyberwerk | Projekt- und Markenheimat, Community und Governance |
+| cybrwerk | Projekt- und Markenheimat, Community und Governance |
 | Maintainer Team | Architektur, Reviews, Releases und Roadmap |
 | Datimo IT Solutions | Founding Sponsor, Referenzbetrieb und Managed Services |
 | weitere Organisationen | Entwicklung, Tests, Dokumentation und Integrationen |
@@ -1292,7 +1292,7 @@ Offenes Projekt:
 
 ```text
 RESURGAM Backup Center
-A Cyberwerk Project
+A cybrwerk Project
 ```
 
 Kommerzielles Betriebsangebot:
@@ -1341,7 +1341,7 @@ Beiträge werden vorzugsweise über ein Developer Certificate of Origin mit `Sig
 
 ### 27.6 Eigentum und Kontinuität
 
-Marke, Domains, Repository-Organisation, Release-Schlüssel und zentrale Infrastruktur sollen durch Cyberwerk oder eine klar definierte juristische Trägerschaft gehalten werden, nicht durch eine Einzelperson.
+Marke, Domains, Repository-Organisation, Release-Schlüssel und zentrale Infrastruktur sollen durch cybrwerk oder eine klar definierte juristische Trägerschaft gehalten werden, nicht durch eine Einzelperson.
 
 Mindestens zwei Maintainer verschiedener organisatorischer Zugehörigkeit sollen Release- und Recovery-Zugriffe besitzen. Kritische Aktionen wie Release-Signing, Domaintransfer oder Entfernung von Maintainers benötigen ein dokumentiertes Mehrpersonenverfahren.
 

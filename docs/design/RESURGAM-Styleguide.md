@@ -3,7 +3,7 @@
 **Version:** 1.1  
 **Status:** Designgrundlage  
 **Basissystem:** cybrwerk **„Petrol & Brass“** (https://claude.ai/artifact/Fevtmk5Qq6LQyGiVSWC6dG) — Farben, Typografie, Abstände, Radien, Top Bar, Side Navigation und Basiskomponenten kommen von dort; dieser Styleguide beschreibt, was RESURGAM darauf aufbaut. Bei Widerspruch gilt Petrol & Brass. Seit 2026-10-04.  
-**Projekt:** RESURGAM — A Cyberwerk Project
+**Projekt:** RESURGAM — A cybrwerk Project
 
 ## 1. Zweck
 
@@ -21,7 +21,7 @@ Die Gestaltung verbindet drei bewährte Bedienmuster:
 - **PacketFence:** klare Trennung administrativer Arbeitsbereiche, kontextbezogene Menüs und nachvollziehbare Konfigurationspfade.
 - **NinjaOne:** schneller operativer Überblick, gut erfassbare Zustände, Filterbarkeit und konsequente Listen- und Detailansichten.
 
-Diese Produkte sind Referenzen für Bedienprinzipien, nicht für eine visuelle Kopie. RESURGAM besitzt ein eigenständiges Cyberwerk-Designsystem.
+Diese Produkte sind Referenzen für Bedienprinzipien, nicht für eine visuelle Kopie. RESURGAM besitzt ein eigenständiges cybrwerk-Designsystem.
 
 ## 3. Designprinzipien
 
@@ -55,11 +55,11 @@ Fehlertexte nennen Ursache, betroffenes Objekt, Zeitpunkt und eine sinnvolle nä
 
 - Hauptname: **RESURGAM**
 - Descriptor: **Backup & Recovery Center**
-- Endorsement: **A Cyberwerk Project**
+- Endorsement: **A cybrwerk Project**
 - Schreibweise im Fliesstext: RESURGAM
 - Technische Bezeichner: `resurgam-api`, `resurgam-worker`, `resurgam-agent`
 
-Cyberwerk erscheint zurückhaltend als Herausgeber. In der Appliance steht RESURGAM im Vordergrund. Datimo kann als Founding Sponsor oder Referenzbetreiber genannt werden, ist jedoch nicht Bestandteil des Produktnamens.
+cybrwerk erscheint zurückhaltend als Herausgeber. In der Appliance steht RESURGAM im Vordergrund. Datimo kann als Founding Sponsor oder Referenzbetreiber genannt werden, ist jedoch nicht Bestandteil des Produktnamens.
 
 ### Sprachstil
 
